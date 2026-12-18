@@ -472,7 +472,8 @@ class Bloomin8LibraryPanel extends LitElement {
       const image = await response.json();
       this._libraryImages = [...this._libraryImages.filter(({ path }) => path !== image.path), image];
       this._notice = "Image uploaded.";
-      await this._previewPhoto(image, this._filteredPhotos());
+      const photos = this._filteredPhotos();
+      await this._previewPhoto(image, photos.includes(image) ? photos : [image]);
       dialog.close();
     }, event.currentTarget);
   }

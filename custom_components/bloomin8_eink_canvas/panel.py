@@ -616,7 +616,7 @@ class PanelImageUploadView(HomeAssistantView):
             ) from err
         library = _library(runtime)
         try:
-            path = await library.async_upload_image(jpeg, _sanitize_filename(image.filename), gallery)
+            path = await library.async_upload_image(jpeg, _sanitize_filename(image.filename), gallery, show_now=False)
         except HomeAssistantError as err:
             raise web.HTTPBadGateway(text=str(err)) from err
         if not path:

@@ -308,6 +308,7 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
                 self.assertEqual(path.status, 200)
                 upload = self.library.async_upload_image.await_args
                 self.assertEqual(upload.args[1:], ("test.jpg", "travel"))
+                self.assertEqual(upload.kwargs, {"show_now": False})
                 with Image.open(BytesIO(upload.args[0])) as jpeg:
                     self.assertEqual(jpeg.size, size)
                     self.assertEqual(jpeg.getpixel((0, 0)), (edge, edge, edge))
