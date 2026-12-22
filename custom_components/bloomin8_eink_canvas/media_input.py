@@ -9,8 +9,13 @@ from homeassistant.components.media_player.browse_media import async_process_pla
 from homeassistant.components.media_source import PlayMedia
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from PIL import Image
+from PIL import Image, ImageCms
 from yarl import URL
+
+try:
+    import pillow_jxl
+except ImportError:
+    pass
 
 from .const import SUPPORTED_FORMATS
 
@@ -40,6 +45,20 @@ def open_image(data: bytes) -> Image.Image:
     if image.width * image.height > MAX_IMAGE_PIXELS:
         image.close()
         raise ValueError("Image too large")
+    icc = image.info.get("icc_profile")
+    if icc:
+        try:
+            converted = ImageCms.profileToProfile(
+                image,
+                ImageCms.ImageCmsProfile(BytesIO(icc)),
+                ImageCms.createProfile("sRGB"),
+                renderingIntent=ImageCms.Intent.PERCEPTUAL,
+                outputMode="RGB",
+            )
+            image.close()
+            image = converted
+        except ImageCms.PyCMSError:
+            pass
     return image
 
 
