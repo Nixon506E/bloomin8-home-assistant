@@ -12,13 +12,6 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from PIL import Image, ImageCms
 from yarl import URL
 
-try:
-    import pillow_jxl
-except ImportError:
-    pass
-
-from .const import SUPPORTED_FORMATS
-
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_FRAME_PIXELS = 16_000_000
@@ -39,7 +32,10 @@ def open_image(data: bytes) -> Image.Image:
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("Image too large")
     try:
-        image = Image.open(BytesIO(data), formats=SUPPORTED_FORMATS)
+        image = Image.open(
+            BytesIO(data),
+            formats=tuple(dict.fromkeys(Image.registered_extensions().values())),
+        )
     except Image.DecompressionBombError as err:
         raise ValueError("Image too large") from err
     if image.width * image.height > MAX_IMAGE_PIXELS:
