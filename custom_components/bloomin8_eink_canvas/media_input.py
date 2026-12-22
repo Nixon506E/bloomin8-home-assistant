@@ -12,6 +12,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from PIL import Image, ImageCms
 from yarl import URL
 
+try:
+    import pillow_jxl
+except ImportError:
+    pass
+
 from .const import SUPPORTED_FORMATS
 
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
