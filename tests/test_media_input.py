@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageCms, UnidentifiedImageError
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.bloomin8_eink_canvas import media_input
@@ -39,6 +39,24 @@ class MediaInputTests(IsolatedAsyncioTestCase):
         Image.new("RGB", (1, 1)).save(data, "TIFF")
         with self.assertRaises(UnidentifiedImageError):
             media_input.open_image(data.getvalue())
+
+    def test_profile_conversion_preserves_transparency(self):
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        for mode, color, options, expected in (
+            ("RGBA", (24, 48, 72, 63), {}, (24, 48, 72, 63)),
+            ("RGB", (24, 48, 72), {"transparency": (24, 48, 72)}, (24, 48, 72, 0)),
+        ):
+            with self.subTest(mode=mode):
+                data = BytesIO()
+                Image.new(mode, (1, 1), color).save(data, "PNG", icc_profile=profile, **options)
+                with media_input.open_image(data.getvalue()) as image:
+                    self.assertEqual(image.getpixel((0, 0)), expected)
+
+    def test_invalid_profile_preserves_pixels(self):
+        data = BytesIO()
+        Image.new("RGB", (1, 1), (24, 48, 72)).save(data, "PNG", icc_profile=b"invalid")
+        with media_input.open_image(data.getvalue()) as image:
+            self.assertEqual(image.getpixel((0, 0)), (24, 48, 72))
 
     async def test_resolved_path_takes_priority_over_url(self):
         root = Path(self.enterContext(TemporaryDirectory()))

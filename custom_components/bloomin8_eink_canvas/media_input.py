@@ -12,6 +12,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from PIL import Image, ImageCms
 from yarl import URL
 
+from .const import SUPPORTED_FORMATS
+
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_FRAME_PIXELS = 16_000_000
@@ -32,29 +34,32 @@ def open_image(data: bytes) -> Image.Image:
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("Image too large")
     try:
-        image = Image.open(
-            BytesIO(data),
-            formats=tuple(dict.fromkeys(Image.registered_extensions().values())),
-        )
+        image = Image.open(BytesIO(data), formats=SUPPORTED_FORMATS)
     except Image.DecompressionBombError as err:
         raise ValueError("Image too large") from err
     if image.width * image.height > MAX_IMAGE_PIXELS:
         image.close()
         raise ValueError("Image too large")
     icc = image.info.get("icc_profile")
-    if icc:
+    if isinstance(icc, bytes) and icc:
         try:
+            profile = ImageCms.ImageCmsProfile(BytesIO(icc))
+            source: Image.Image = image
+            if image.mode == "P" or "transparency" in image.info:
+                source = image.convert("RGBA" if "transparency" in image.info else "RGB")
             converted = ImageCms.profileToProfile(
-                image,
-                ImageCms.ImageCmsProfile(BytesIO(icc)),
+                source,
+                profile,
                 ImageCms.createProfile("sRGB"),
                 renderingIntent=ImageCms.Intent.PERCEPTUAL,
-                outputMode="RGB",
+                outputMode="RGBA" if "A" in source.getbands() else "RGB",
             )
-            image.close()
-            image = converted
-        except ImageCms.PyCMSError:
-            pass
+            if converted is not None:
+                image.close()
+                return converted
+        except (ImageCms.PyCMSError, OSError):
+            # An unreadable or incompatible profile can accompany valid image pixels.
+            return image
     return image
 
 
