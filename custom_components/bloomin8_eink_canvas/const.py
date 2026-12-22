@@ -42,7 +42,7 @@ DEFAULT_NAME = "BLOOMIN8 Canvas"  # Default name for the device
 #   7.3" Canvas: 480x800
 #   13.3" Canvas: 1200x1600
 #   28.5" Canvas: 2160x3060
-SUPPORTED_FORMATS = ("JPEG", "PNG", "GIF", "BMP", "WEBP")
+SUPPORTED_FORMATS = ("JPEG", "JXL", "PNG", "GIF", "BMP", "WEBP")
 
 # Configuration
 CONF_NAME = "name"
