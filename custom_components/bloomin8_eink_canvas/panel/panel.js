@@ -1,4 +1,4 @@
-import { LitElement, html, nothing } from "https://cdn.jsdelivr.net/npm/lit@3.3.1/+esm";
+import { LitElement, html, nothing, svg } from "https://cdn.jsdelivr.net/npm/lit@3.3.1/+esm";
 import { repeat } from "https://cdn.jsdelivr.net/npm/lit@3.3.1/directives/repeat.js/+esm";
 import Sortable from "https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/modular/sortable.esm.js";
 
@@ -115,6 +115,7 @@ class Bloomin8LibraryPanel extends LitElement {
     _canAdvance: { state: true },
     _advancingFrames: { state: true },
     _currentPhoto: { state: true },
+    _currentArtwork: { state: true },
     _estimatedPhoto: { state: true },
     _following: { state: true },
     _collectionError: { state: true },
@@ -264,6 +265,7 @@ class Bloomin8LibraryPanel extends LitElement {
     this._canAdvance = Boolean(player?.attributes.supported_features & NEXT_TRACK);
     // The library copy of the photo on screen, which can have another name than the one the frame reports.
     this._currentPhoto = player?.attributes.library_photo ?? player?.attributes.media_content_id;
+    this._currentArtwork = player?.attributes.entity_picture;
     this._estimatedPhoto = player?.attributes.playback_estimated;
     const frame = this._frames.find((item) => item.id === this._frameId);
     this._following = player ? player.attributes.image_collection : frame?.image_collection;
@@ -752,7 +754,7 @@ class Bloomin8LibraryPanel extends LitElement {
     await this.updateComplete;
     this.renderRoot.querySelector(".photo-preview")?.showModal();
     this._syncDialogHistory();
-    if (!image.thumbnail && this._previewImage === image) this._retryPreview(false);
+    if (!image.thumbnail && !image.artworkOnly && this._previewImage === image) this._retryPreview(false);
     if (image.collection) {
       const photos = this._previewPhotos;
       this._loadCollectionPreview(photos[(index + 1) % photos.length]);
@@ -1245,17 +1247,39 @@ class Bloomin8LibraryPanel extends LitElement {
     return url ? html`<img src=${url} alt="">` : html`<div class="missing-cover">No preview</div>`;
   }
 
-  _nowPlaying() {
+  _nowPlaying(photos) {
     const id = this._following;
     const playlist = this._activePlaylist;
-    if (!id && !playlist) return nothing;
-    const current = !id && this._libraryImages.find((photo) => photo.path === this._currentPhoto);
+    if (!id && !playlist && !this._singlePhoto) return nothing;
+
+    // A photo sent by the app can have cached artwork but no editable Library entry.
+    const photo = id ? undefined : this._libraryImages.find((image) => image.path === this._currentPhoto)
+      ?? { path: this._currentPhoto, thumbnail: this._currentArtwork, artworkOnly: true };
+    const type = id ? "Image Collection" : playlist ? "Playlist" : "Photo";
+    const name = id ? this._collectionName(id) : playlist;
+    const open = (event) => {
+      if (id) return this._browseCollection(id, true);
+      if (playlist) return this._openPlaylist(playlist, event.currentTarget);
+      return this._previewPhoto(photo, photos.includes(photo) ? photos : [photo]);
+    };
     return html`
       <button class="button now-playing" aria-haspopup="dialog" ?disabled=${this._busy}
-        @click=${(event) => id ? this._browseCollection(id, true) : this._openPlaylist(playlist, event.currentTarget)}>
+        title=${type} aria-label=${name ? `Now playing ${type} ${name}` : "Now playing photo"} @click=${open}>
         <span class="playing-name">
-          ${id ? this._collectionCover(id) : current ? this._thumbnail(current) : nothing}
-          <span><small><i></i>Now playing</small><strong>${id ? this._collectionName(id) : playlist}</strong></span>
+          ${id ? this._collectionCover(id) : this._thumbnail(photo)}
+          <span>
+            <small><i></i>Now playing</small>
+            <strong>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                ${id ? svg`<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"></path>`
+                  : playlist ? svg`<path d="M3 5h17M3 11h9M3 17h7M16 11l6 4.5-6 4.5z"></path>`
+                  : svg`<rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle><path d="m21 15-5-5L5 21"></path>`}
+              </svg>
+              <span>${name || type}</span>
+            </strong>
+          </span>
         </span>
         <span class="library-chevron" aria-hidden="true"></span>
       </button>`;
@@ -1424,7 +1448,7 @@ class Bloomin8LibraryPanel extends LitElement {
         </div>` : nothing}
       ${this._following && this._collectionError ? html`<p class="message error">Could not display the latest collection photo.</p>` : nothing}
       <div class="library-layout">
-        ${this._nowPlaying()}
+        ${this._nowPlaying(photos)}
         <div class="library-playlists">
           <h3>
             <span>Playlists</span>
@@ -1813,7 +1837,7 @@ class Bloomin8LibraryPanel extends LitElement {
           <div class="section-header">
             <button type="button" class="button button-icon" aria-label="Close preview" ?disabled=${this._photoBusy}
               @click=${(event) => event.currentTarget.closest("dialog").close()}>×</button>
-            ${this._playlistChoices || this._savingTo ? nothing : preview.collection && !preview.path ? html`
+            ${this._playlistChoices || this._savingTo || preview.artworkOnly ? nothing : preview.collection && !preview.path ? html`
               <button class="button" ?disabled=${this._busy || !this._galleries.length}
                 @click=${this._saveCollectionPhoto}>Save to Library</button>` : html`
               <div class="actions">
@@ -1854,7 +1878,7 @@ class Bloomin8LibraryPanel extends LitElement {
               <div class="viewer-photo">
               <img draggable="false" src=${preview.thumbnail} alt="Selected photo" @error=${() => {
                 if (this._previewImage !== preview) return;
-                if (preview.collection) {
+                if (preview.collection || preview.artworkOnly) {
                   preview.thumbnail = null;
                   this.requestUpdate();
                   return;
@@ -1870,7 +1894,7 @@ class Bloomin8LibraryPanel extends LitElement {
           </div>
         ` : preview.loading && !preview.manualRetry ? html`<p class="empty" role="status">Fetching photo…</p>` : html`
           <p class="empty">${preview.loading ? "Fetching photo…" : "Preview unavailable."}</p>
-          ${this._deletingPreview ? nothing : html`
+          ${this._deletingPreview || preview.artworkOnly ? nothing : html`
             <button type="button" class="button" ?disabled=${this._busy || preview.loading} aria-busy=${Boolean(preview.loading)}
               @click=${() => this._retryPreview(true)}>Retry preview</button>`}`}
         ${this._error ? html`<p class="message error" role="alert">${this._error}</p>` : nothing}

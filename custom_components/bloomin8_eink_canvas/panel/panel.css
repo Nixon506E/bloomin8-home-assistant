@@ -747,7 +747,9 @@ fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .playing-name { margin-right: auto; gap: 12px; min-width: 0; }
 .playing-name > span { min-width: 0; }
 .playing-name img { flex: none; width: 48px; height: 48px; border-radius: 9px; object-fit: cover; }
-.playing-name strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 15px; letter-spacing: -0.02em; }
+.playing-name strong { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 15px; letter-spacing: -0.02em; }
+.playing-name svg { flex: none; }
+.playing-name strong span { overflow: hidden; text-overflow: ellipsis; }
 .now-playing[aria-busy="true"]::before { order: 1; }
 .now-playing[aria-busy="true"] .library-chevron { display: none; }
 .now-playing:active { background: var(--accent); }
