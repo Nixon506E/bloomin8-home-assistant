@@ -9,7 +9,7 @@ from homeassistant.components.media_player.browse_media import async_process_pla
 from homeassistant.components.media_source import PlayMedia
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from PIL import Image
+from PIL import Image, ImageCms
 from yarl import URL
 
 from .const import SUPPORTED_FORMATS
@@ -40,6 +40,26 @@ def open_image(data: bytes) -> Image.Image:
     if image.width * image.height > MAX_IMAGE_PIXELS:
         image.close()
         raise ValueError("Image too large")
+    icc = image.info.get("icc_profile")
+    if isinstance(icc, bytes) and icc:
+        try:
+            profile = ImageCms.ImageCmsProfile(BytesIO(icc))
+            source: Image.Image = image
+            if image.mode == "P" or "transparency" in image.info:
+                source = image.convert("RGBA" if "transparency" in image.info else "RGB")
+            converted = ImageCms.profileToProfile(
+                source,
+                profile,
+                ImageCms.createProfile("sRGB"),
+                renderingIntent=ImageCms.Intent.PERCEPTUAL,
+                outputMode="RGBA" if "A" in source.getbands() else "RGB",
+            )
+            if converted is not None:
+                image.close()
+                return converted
+        except (ImageCms.PyCMSError, OSError):
+            # An unreadable or incompatible profile can accompany valid image pixels.
+            return image
     return image
 
 
