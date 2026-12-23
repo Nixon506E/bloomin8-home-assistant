@@ -17,6 +17,14 @@ document.fonts.add(new FontFace(
   { weight: "100 900", display: "swap" },
 ));
 
+function requestError(error) {
+  // Home Assistant can reject a WebSocket request with the full result envelope.
+  const detail = error?.error ?? error;
+  const message = typeof detail === "string" ? detail : detail?.message;
+  if (typeof message === "string" && message.trim() && message !== "[object Object]") return message;
+  return "Home Assistant could not complete the request. Try again.";
+}
+
 function scheduleFromDurations(items, hours) {
   const firstStart = 6 * SECONDS_PER_HOUR;
   const midnight = 24 * SECONDS_PER_HOUR;
@@ -227,7 +235,7 @@ class Bloomin8LibraryPanel extends LitElement {
     try {
       await action();
     } catch (error) {
-      this._error = error?.message || String(error);
+      this._error = requestError(error);
     } finally {
       button?.removeAttribute("aria-busy");
       this._busyButton = undefined;
@@ -308,11 +316,9 @@ class Bloomin8LibraryPanel extends LitElement {
       this._playlist = undefined;
     } else {
       this.renderRoot.querySelector(".library-dialog").close();
-      const managingGalleries = this._section === "manage-galleries";
       this._section = undefined;
       this._playlist = undefined;
-      if (managingGalleries) return;
-      this._run(() => Promise.all([this._loadPlaylists(), this._loadAllPhotos()]));
+      this._error = "";
     }
   }
 
@@ -947,7 +953,7 @@ class Bloomin8LibraryPanel extends LitElement {
       if (id === this._frameId) this._notice = "Advanced to the next image.";
     } catch (error) {
       const frame = this._frames.find(frame => frame.id === id);
-      this._error = `Could not advance ${frame?.name ?? "the frame"}. ${error?.message || String(error)}`;
+      this._error = `Could not advance ${frame?.name ?? "the frame"}. ${requestError(error)}`;
     } finally {
       this._advancingFrames = this._advancingFrames.filter(frameId => frameId !== id);
     }
@@ -1142,7 +1148,9 @@ class Bloomin8LibraryPanel extends LitElement {
       ${this._error && !this._previewImage && !this._uploadDraft
         ? html`<p class="message error" role="alert">${this._error}</p>` : nothing}
       ${!this._previewImage && !this._uploadDraft ? this._renderNotice() : nothing}
-      ${this._busy && !this._busyButton && !this._deletingPreview ? html`<p class="loading" role="status">Working…</p>` : nothing}`;
+      ${this._busy && !this._busyButton && !this._deletingPreview
+        ? html`<span class="spinner page-spinner" role="status" aria-label="Loading"></span>`
+        : nothing}`;
   }
 
   _renderNotice() {
@@ -1526,8 +1534,7 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _renderLibrary() {
     const photos = this._filteredPhotos();
-    const entries = this._playlistEntries();
-    const shortcuts = entries.filter((entry) => !this._isPlaying(entry));
+    const shortcuts = this._playlistEntries();
     const viewAll = () => this._openSection("playlists");
     return html`
       ${this._canShortenIdle || this._shortPlaylists.length ? html`
@@ -1552,15 +1559,10 @@ class Bloomin8LibraryPanel extends LitElement {
                 <button type="button" class="button button-media playlist-cover" ?disabled=${this._busy}
                   aria-label=${this._entryLabel(playlist)}
                   @click=${(event) => this._openPlaylistEntry(playlist, event.currentTarget)}>
-                  <span class="thumbnail">
-                    <span class="playlist-placeholder" aria-hidden="true">♫</span>
-                    ${this._thumbnail(playlist)}
-                  </span>
-                  <span class="playlist-label">
-                    ${this._sourceIcon(playlist.collection ? "Image Collection" : "Playlist")}<span>${playlist.name}</span>
-                  </span>
+                  <span class="thumbnail">${this._thumbnail(playlist)}</span>
+                  <span class="playlist-label">${playlist.name}</span>
                 </button>`)}
-            </div>` : this._busy ? nothing : html`<p class="empty">${entries.length ? "No other playlists." : "No playlists on this frame."}</p>`}
+            </div>` : this._busy ? nothing : html`<p class="empty">No playlists on this frame.</p>`}
           <button class="button button-ghost all-playlists" aria-label="View all playlists" aria-haspopup="dialog"
             ?disabled=${this._busy} @click=${viewAll}>
             View all<span class="library-chevron" aria-hidden="true"></span>
@@ -1775,39 +1777,48 @@ class Bloomin8LibraryPanel extends LitElement {
       </main>`;
   }
 
+  _batteryResult(passed, title, detail, action = nothing) {
+    return html`
+      <div class="battery-result">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+          role="img" aria-label=${passed == null ? "Unknown" : passed ? "Optimized" : "Needs attention"}
+          class=${passed == null ? "" : passed ? "battery-check" : "battery-cross"}>
+          <path d=${passed == null ? "M6 12h12" : passed ? "M4 12l5 5L20 6" : "M6 6l12 12M18 6L6 18"}></path>
+        </svg>
+        <div><h3>${title}</h3><p>${detail}</p></div>
+        ${action}
+      </div>`;
+  }
+
   _renderBatteryOptions() {
     const idle = this._idleSelect;
     const active = this._playlists.find(({ name }) => name === this._activePlaylist);
     const longInterval = Number.isFinite(active?.shortest_duration) && active.shortest_duration >= SECONDS_PER_HOUR;
+    const short = this._shortPlaylists;
+    const canShorten = this._canShortenIdle;
+    const idleAvailable = canShorten || idle?.state === "10 seconds";
     return html`
       <section class="battery-options">
         ${this._dialogHeading("Battery optimizations")}
-        <div>
-          <h3>Time awake after activity</h3>
-          ${this._canShortenIdle ? html`
-            <p>The current setting is ${idle.state}. If you manage this frame with Home Assistant, choose 10 seconds. Home Assistant keeps it awake during library sync.</p>
+        ${this._batteryResult(idleAvailable ? !canShorten : null, "Idle timeout",
+          idleAvailable ? idle.state : "Unavailable",
+          canShorten ? html`
             <button type="button" class="button" ?disabled=${this._busy} @click=${(event) => this._run(async () => {
               await this._hass.callService("select", "select_option", { option: "10 seconds" }, { entity_id: idle.entity_id });
               this._notice = "Idle timeout updated.";
-            }, event.currentTarget)}>Set to 10 seconds</button>` : html`
-            ${idle?.state === "10 seconds"
-              ? html`<p><span class="battery-check" aria-hidden="true">✓</span> The idle timeout is already 10 seconds.</p>`
-              : html`<p>The idle timeout setting is unavailable.</p>`}`}
-        </div>
-        <div>
-          <h3>Photo changes</h3>
-          ${this._singlePhoto ? html`<p><span class="battery-check" aria-hidden="true">✓</span> Showing a single photo. No playlist wake-ups are scheduled.</p>` : nothing}
-          ${longInterval ? html`<p><span class="battery-check" aria-hidden="true">✓</span> ${active.name} keeps each photo on screen for at least an hour. Longer intervals let the frame sleep between changes.</p>` : nothing}
-          ${this._shortPlaylists.length ? html`
-            <p>These saved playlists show some photos for less than an hour. Try 3 hours per photo to wake the frame less often.</p>
-            ${this._shortPlaylists.map(({ name }) => html`
-              <button type="button" class="button" ?disabled=${this._busy} @click=${(event) => this._run(async () => {
-                this._playlist = await this._call("playlists", { name });
-                this._section = "playlist";
-                this._editPlaylist(this._playlist, name);
-              }, event.currentTarget)}>Edit ${name}</button>`)}
-          ` : this._singlePhoto || longInterval ? nothing : html`<p>No short intervals found in the saved playlists.</p>`}
-        </div>
+            }, event.currentTarget)}>Set to 10 seconds</button>` : nothing)}
+        ${this._singlePhoto ? this._batteryResult(true, "Single photo", "No scheduled playlist changes") : nothing}
+        ${longInterval ? this._batteryResult(true, "Current playlist", "At least 1 hour per photo") : nothing}
+        ${short.map(({ name }) => this._batteryResult(false, name === this._activePlaylist ? "Current playlist" : name,
+          "Some photos change in under 1 hour", html`
+            <button type="button" class="button" ?disabled=${this._busy} @click=${(event) => this._run(async () => {
+              this._playlist = await this._call("playlists", { name });
+              this._section = "playlist";
+              this._editPlaylist(this._playlist, name);
+            }, event.currentTarget)}>Edit</button>`))}
+        ${!short.length && !this._singlePhoto && !longInterval
+          ? this._batteryResult(null, "Saved playlists", "No short intervals found") : nothing}
       </section>`;
   }
 
@@ -2175,7 +2186,6 @@ class Bloomin8LibraryPanel extends LitElement {
                 @click=${(event) => this._openPlaylistEntry(playlist, event.currentTarget)}>
                 <span class="playlist-row-content">
                   <span class="playlist-row-name">
-                    ${this._sourceIcon(playlist.collection ? "Image Collection" : "Playlist")}
                     <span>${playlist.name}</span>
                     ${this._isPlaying(playlist) ? html`<span class="playback-badge">Active</span>` : nothing}
                   </span>

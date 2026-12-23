@@ -7,10 +7,12 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 ## [Unreleased]
 
+- Battery optimizations show a green check or red cross alongside each result. The active playlist appears as **Current playlist**.
+- Closing a dialog keeps the Library in place. Page loads show a centered spinner, and the panel displays error messages from Home Assistant instead of `[object Object]`.
 - Use **+** in the Library to upload a photo, create a playlist, or link an image collection. Linking or removing a shortcut leaves playback unchanged. Open a collection’s menu to edit it in Home Assistant’s media browser.
 - Select **×** to close a Library dialog or **←** to return to the previous screen.
 - Use the **Add photos** tile in new and existing playlists. **Remove photos** appears when the playlist contains photos.
-- The Library shows the current photo, playlist, or collection in a card with a full-height thumbnail. Select the card to open it. On wide screens, the Library shows playlist shortcuts beside it.
+- The Library shows the current photo, playlist, or collection in a black card. Select it to open the item. Playlist shortcuts have larger covers and keep their position during playback.
 - On 28.5-inch firmware 0.3.4 or later, Home Assistant checks the active photo after the frame’s scheduled change. If Wi-Fi is unavailable, Home Assistant tracks playback locally without waking the frame. Diagnostics include the last ten scheduled checks.
 - Adding a photo to a different gallery now opens its preview even when a gallery filter is active.
 - Upload and delete actions require an administrator and a frame target. Direct file paths and URLs use Home Assistant’s allowlists. Wi-Fi setup identifies the Bluetooth recipient, and the integration verifies the frame before accepting a changed IP address.
