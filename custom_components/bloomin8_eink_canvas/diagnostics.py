@@ -123,6 +123,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EinkCan
             "active_playlist": (info.get("playlist") or None) if info.get("play_type") in (2, "2") else None,
             "active_photo": image,
             "item_duration_seconds": info.get("play_duration"),
+            "scheduled_checks": coordinator.playlist_checks,
         },
         "galleries": {
             "source": gallery_source,

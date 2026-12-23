@@ -200,6 +200,20 @@ class ActionTests(IsolatedAsyncioTestCase):
         with patch.object(integration, "_MAX_UPLOAD_JPEG_BYTES", 10), self.assertRaises(HomeAssistantError):
             integration._encode_upload_jpeg(image)
 
+    async def test_playlist_sync_requires_initialized_library_and_never_wakes(self):
+        runtime = integration.RuntimeData("frame", self.runtime.api_client, self.runtime.coordinator, self.runtime.library)
+        runtime.library.synced = False
+        await runtime.async_sync_library_if_online()
+        runtime.library.async_refresh.assert_not_called()
+        runtime.library.synced = True
+        await runtime.async_sync_library_if_online()
+        runtime.library.async_refresh.assert_awaited_once_with(wake=False)
+        runtime.coordinator.async_refresh_playlists.assert_awaited_once()
+        runtime.library.async_refresh.side_effect = HomeAssistantError()
+        await runtime.async_sync_library_if_online()
+        runtime.coordinator.async_refresh_playlists.assert_awaited_once()
+        runtime.api_client.async_ensure_awake.assert_not_called()
+
     async def test_initial_sync_uses_cached_index(self):
         runtime = integration.RuntimeData("frame", self.runtime.api_client, self.runtime.coordinator)
         await runtime.async_initialize_library(self.hass, self.entry)

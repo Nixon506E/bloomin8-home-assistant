@@ -15,6 +15,7 @@ class DiagnosticsTests(IsolatedAsyncioTestCase):
         self.library = Mock(synced=True, galleries={"old": {}}, async_gallery_counts=AsyncMock(return_value={"Trips": 3}))
         self.info = {"image": "/gallerys/Trips/a.jpg", "playlist": "Trips", "play_type": 2, "sta_ssid": "private network"}
         self.coord = Mock(data=self.info, async_refresh_frame=AsyncMock(return_value=self.info), async_refresh_playlists=AsyncMock())
+        self.coord.playlist_checks = [{"scheduled": 1000, "checked": 1005, "result": "offline"}]
         self.coord.cached_playlists.return_value = [{"name": "Trips"}, {"name": "Morning"}]
         self.coord.cached_playlist.side_effect = {
             "Trips": {"type": "duration", "list": [{"duration": 3600}, {"duration": 7200}]},
@@ -44,6 +45,7 @@ class DiagnosticsTests(IsolatedAsyncioTestCase):
         duration, scheduled = report["playlists"]["items"]
         self.assertEqual((duration["item_count"], duration["item_durations_seconds"], duration["average_duration_seconds"]), (2, [3600, 7200], 5400))
         self.assertEqual(scheduled["times"], ["08:30:00"])
+        self.assertEqual(report["playback"]["scheduled_checks"], self.coord.playlist_checks)
         self.assertEqual(report["playback"]["active_playlist"], "Trips")
         self.assertEqual(report["playback"]["active_photo"], self.info["image"])
         self.assertEqual(report["log_files"], {"2026-11-29.log": {"status": "complete", "text": "boot\n[redacted]\nbattery=90\n"}})

@@ -135,6 +135,16 @@ class RuntimeData:
                         eager_start=False,
                     )
 
+    async def async_sync_library_if_online(self) -> None:
+        if self.library is None or not self.library.synced or self._library_sync_lock.locked():
+            return
+        async with self._library_sync_lock:
+            try:
+                await self.library.async_refresh(wake=False)
+                await self.coordinator.async_refresh_playlists()
+            except HomeAssistantError as err:
+                _LOGGER.debug("Could not sync the library during a playlist change: %s", err)
+
     async def async_refresh_library(self, *, wake: bool = True, initial: bool = False) -> int:
         if self.library is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="library_unavailable")
@@ -307,6 +317,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EinkCanvasConfigEntry) -
         frame_id=frame_id, api_client=api_client, coordinator=coordinator, library=library
     )
     entry.runtime_data = runtime_data
+    coordinator.sync_library_if_online = runtime_data.async_sync_library_if_online
 
     device_registry = dr.async_get(hass)
 

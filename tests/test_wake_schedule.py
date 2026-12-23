@@ -59,10 +59,97 @@ class WakeScheduleTests(IsolatedAsyncioTestCase):
             edited = dict(playlist, list=list(reversed(playlist["list"])))
             self.assertTrue(await coord.async_save_playlist(edited, original_name=name))
             self.assertIsNone(coord._playlist_to_reload)
+            coord._api.get_device_info.return_value = {**info, "image": "a", "next_time": 1080}
             await coord.async_next_photo()
+            self.assertEqual(coord._playlist_deadline, 1080)
+            coord._api.get_device_info.assert_awaited_with(wake=False)
             coord._api.show_playlist.assert_awaited_once()
             coord._api.show_next.assert_awaited_once()
             self.assertEqual(coord.data["image"], "a")
+
+    async def test_reported_change_survives_restart_and_reads_actual_photo(self):
+        coord = self._coordinator()
+        info = {
+            "screen_model": "EL285TW2", "version": "0.3.4", "play_type": 2,
+            "playlist": "All", "image": "a", "next_time": 100600,
+        }
+        coord.data = info
+        coord._playlist_details["All"] = {"list": [{"name": x, "duration": 3600} for x in "abc"]}
+        coord._api.get_device_info.return_value = info
+        with patch.object(module.time, "time", return_value=100000) as clock, patch.object(
+            module, "async_track_point_in_utc_time"
+        ) as track:
+            await coord.async_start_playlist("All")
+            coord._api.get_device_info.assert_awaited_once_with(wake=False)
+            self.assertEqual(track.call_count, 1)
+            self.assertEqual(track.call_args.args[2].timestamp(), 100605)
+            restored = self._coordinator()
+            restored._store.async_load.return_value = coord._cache_contents()
+            restored.sync_library_if_online = AsyncMock()
+            clock.return_value = 100601
+            await restored.async_load_cached_data()
+            self.assertEqual(restored.data["image"], "a")
+            self.assertEqual(track.call_args.args[2].timestamp(), 100605)
+            clock.return_value = 100605
+            restored._api.async_is_reachable.side_effect = [False, True, True]
+            restored._api.get_device_info.return_value = {**info, "image": "c", "next_time": 101200}
+            with patch.object(module.asyncio, "sleep") as sleep:
+                await track.call_args.args[1](track.call_args.args[2])
+                sleep.assert_awaited_once_with(3)
+            self.assertEqual(restored.data["image"], "c")
+            self.assertNotIn("playback_estimated", restored.data)
+            self.assertEqual(track.call_args.args[2].timestamp(), 101205)
+            self.assertEqual(restored.playlist_checks[-1]["result"], "confirmed")
+            clock.return_value = 101205
+            restored._api.get_device_info.return_value = {**info, "next_time": 101800}
+            await track.call_args.args[1](track.call_args.args[2])
+            restored.sync_library_if_online.assert_awaited_once()
+            self.assertEqual(restored._api.get_device_info.await_args_list, [call(wake=False)] * 2)
+            restored._api.async_ensure_awake.assert_not_called()
+            restored._api.show_next.assert_not_called()
+
+    async def test_missed_change_only_estimates_and_logs_until_wifi_returns(self):
+        for online, result in ((False, "offline"), (True, "read_failed")):
+            with self.subTest(online=online), patch.object(module.time, "time", return_value=1000) as clock, patch.object(
+                module, "async_track_point_in_utc_time"
+            ) as track:
+                coord = self._coordinator()
+                coord._playlist_details["All"] = {"list": [{"name": x, "duration": 600} for x in "abc"]}
+                info = {
+                    "screen_model": "EL285TW2", "version": "0.3.4", "play_type": 2,
+                    "playlist": "All", "image": "a", "next_time": 1300,
+                }
+                coord.data = info
+                coord._track_playlist(info)
+                coord._api.async_is_reachable.return_value = online
+                coord._api.get_device_info.return_value = None
+                clock.return_value = 1308
+                with self.assertLogs(module._LOGGER, level="DEBUG") as logs:
+                    await track.call_args.args[1](track.call_args.args[2])
+                self.assertIn(result, str(logs.output))
+                self.assertEqual(coord.playlist_checks[-1]["result"], result)
+                self.assertEqual(coord.data["image"], "b")
+                self.assertTrue(coord.data["playback_estimated"])
+                self.assertFalse(coord.last_contact_success)
+                self.assertEqual(track.call_args.args[2].timestamp(), 1900)
+                coord._api.async_ensure_awake.assert_not_called()
+                if online:
+                    coord._api.get_device_info.assert_awaited_once_with(wake=False)
+                else:
+                    coord._api.get_device_info.assert_not_called()
+                restored = self._coordinator()
+                restored._store.async_load.return_value = coord._cache_contents()
+                await restored.async_load_cached_data()
+                self.assertEqual(restored.playlist_checks, coord.playlist_checks)
+                clock.return_value = 1900
+                awaitable = track.call_args.args[1](track.call_args.args[2])
+                self.assertIsNone(awaitable)
+                clock.return_value = 1905
+                restored._api.get_device_info.return_value = {**info, "next_time": 2500}
+                await track.call_args.args[1](track.call_args.args[2])
+                self.assertEqual(restored.playlist_checks[-1]["source"], "estimate")
+                self.assertEqual(restored.data["image"], "a")
+                self.assertEqual(track.call_args.args[2].timestamp(), 2505)
 
     async def test_direct_playlist_start_is_model_specific_and_handles_repeated_photos(self):
         for screen, version, path, direct in [

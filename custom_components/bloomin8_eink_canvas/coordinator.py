@@ -21,9 +21,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -97,6 +97,8 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         self._deadline_known = False
         self._cancel_advance: Callable[[], None] | None = None
         self._cancel_playlist_check: Callable[[], None] | None = None
+        self.playlist_checks: list[dict[str, Any]] = []
+        self.sync_library_if_online: Callable[[], Awaitable[None]] | None = None
         self.last_contact_success = False
         self._next_wake = 0
         self._cancel_wake: Callable[[], None] | None = None
@@ -162,6 +164,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
                     pass
             # Restoring playback must preserve the last frame contact time.
             self._playlist_to_reload = cached.pop("_playlist_to_reload", None)
+            self.playlist_checks = cached.pop("_playlist_checks", [])
             self._playlist_index = cached.pop("_playlist_index", -1)
             self._playlist_deadline = cached.pop("_playlist_deadline", 0)
             self._deadline_known = cached.pop("_deadline_known", False)
@@ -178,6 +181,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
             **{key: value for key, value in (self.data or {}).items() if key in _CACHE_FIELDS},
             "_next_pull_wake": self._next_wake,
             "_playlist_to_reload": self._playlist_to_reload,
+            "_playlist_checks": self.playlist_checks,
             "_playlist_index": self._playlist_index,
             "_playlist_deadline": self._playlist_deadline,
             "_deadline_known": self._deadline_known,
@@ -429,9 +433,28 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         items = playlist.get("list", [])
         paths = _playlist_paths(playlist)
         path = info.get("image")
+        now = int(time.time())
+        reported = info.get("next_time")
+        idle = info.get("max_idle")
+        # Frequent HTTP reads would keep the frame awake through short intervals.
+        last_check = self.playlist_checks[-1]["checked"] if self.playlist_checks else 0
+        if (
+            supports_playlist_fixes(info)
+            and type(reported) is int and 0 < reported <= MAX_FRAME_TIME
+            and (now < reported or (restore and now < reported + 5))
+            and reported - last_check > max(60, idle if isinstance(idle, int) else 0)
+        ):
+            # The frame knows its next change even if the local playlist is incomplete.
+            self._playlist_deadline = reported
+            self._deadline_known = True
+            if index is not None:
+                self._playlist_index = index
+            elif path and paths.count(path) == 1:
+                self._playlist_index = paths.index(path)
+            self._schedule_playlist_check(datetime.fromtimestamp(reported, UTC), source="frame")
+            return
         if not path or path not in paths:
             return
-        now = int(time.time())
         if index is None:
             same_playlist = restore or (self.data or {}).get("playlist") == name
             if same_playlist and type(old_index) is int and 0 <= old_index < len(paths) and paths[old_index] == path:
@@ -445,8 +468,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         else:
             deadline = 0
             known = True
-        reported = info.get("next_time")
-        if (not restore or not deadline) and type(reported) is int and now < reported <= 0xFFFFFFFF:
+        if (not restore or not deadline) and type(reported) is int and now < reported <= MAX_FRAME_TIME:
             deadline = reported
             known = True
         elif not deadline or (not restore and deadline <= now):
@@ -473,7 +495,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         )
 
     @callback
-    def _advance_playlist_clock(self, now: datetime) -> None:
+    def _advance_playlist_clock(self, now: datetime, *, checked: bool = False) -> None:
         self._cancel_advance = None
         info = dict(self.data or {})
         self._track_playlist(info, restore=True)
@@ -482,8 +504,8 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         self._store.async_delay_save(self._cache_contents, 1)
         # Repeated HTTP reads can keep the frame awake through short photo intervals.
         idle = info.get("max_idle")
-        if self._playlist_deadline - now.timestamp() > max(60, idle if isinstance(idle, int) else 0) + 5:
-            self._schedule_playlist_check(now)
+        if not checked and self._playlist_deadline - now.timestamp() > max(60, idle if isinstance(idle, int) else 0) + 5:
+            self._schedule_playlist_check(now, source="estimate")
 
     @callback
     def async_frame_woke(self) -> None:
@@ -492,27 +514,74 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
             return
         self._restart_playlist_clock(self.data.get("playlist"))
         self._store.async_delay_save(self._cache_contents, 1)
-        self._schedule_playlist_check(dt_util.utcnow())
+        self._schedule_playlist_check(dt_util.utcnow(), source="wake")
 
-    def _schedule_playlist_check(self, now: datetime) -> None:
-        async def check_photo(_: datetime) -> None:
-            self._cancel_playlist_check = None
-            if self._playlist_lock.locked():
-                return
+    def _schedule_playlist_check(
+        self, when: datetime, *, source: Literal["frame", "estimate", "wake"]
+    ) -> None:
+        async def check_photo(now: datetime) -> None:
+            if source == "frame":
+                self._cancel_advance = None
+            else:
+                self._cancel_playlist_check = None
             previous = self.data
-            info = await self._api.get_device_info(wake=False)
-            if info and self.data is previous and not self._playlist_lock.locked() and not self._shutdown_requested:
+            if self._shutdown_requested or not previous or (source != "frame" and self._playlist_lock.locked()):
+                return
+
+            # TCP probes do not reset the frame's idle timer.
+            online = True
+            if source != "wake" and not await self._api.async_is_reachable():
+                await asyncio.sleep(max(0, when.timestamp() + 8 - time.time()))
+                online = await self._api.async_is_reachable()
+
+            async with self._playlist_lock:
+                if self._shutdown_requested or previous is not self.data:
+                    return
+                info = await self._api.get_device_info(wake=False) if online else None
+                if self._shutdown_requested or previous is not self.data:
+                    return
+                if source != "wake":
+                    check = {
+                        "scheduled": int(when.timestamp()), "checked": int(now.timestamp()),
+                        "source": source,
+                        "result": "confirmed" if info else "read_failed" if online else "offline",
+                    }
+                    if info:
+                        same = info.get("image") == previous.get("image")
+                        if source == "frame":
+                            check["photo_changed"] = not same
+                        else:
+                            check["estimate_correct"] = same
+                    self.playlist_checks = [*self.playlist_checks[-9:], check]
+                    _LOGGER.debug("Scheduled playlist check: %s", check)
+                    self._store.async_delay_save(self._cache_contents, 1)
+                if not info:
+                    self.last_contact_success = False
+                    if source == "frame":
+                        self._advance_playlist_clock(now, checked=True)
+                    return
                 self._track_playlist(info)
                 self.async_set_updated_data(info)
+            if source != "wake" and self.sync_library_if_online and self._claim_daily_refresh():
+                await self.sync_library_if_online()
 
-        self._cancel_playlist_check = async_track_point_in_utc_time(
-            self.hass, check_photo, now + timedelta(seconds=5)
-        )
+        cancel = async_track_point_in_utc_time(self.hass, check_photo, when + timedelta(seconds=5))
+        if source == "frame":
+            self._cancel_advance = cancel
+        else:
+            self._cancel_playlist_check = cancel
 
     async def _publish_playback(self, name: str | None, index: int | None) -> None:
         items = (self.cached_playlist(name) or {}).get("list", [])
-        info: dict[str, Any] | None
         item = items[index] if index is not None and 0 <= index < len(items) else None
+        native = supports_playlist_fixes(self.data)
+        if native or not isinstance(item, dict) or not item.get("name"):
+            if info := await self._api.get_device_info(wake=False):
+                self._stop_playlist_clock()
+                confirmed = isinstance(item, dict) and info.get("playlist") == name and info.get("image") == item.get("name")
+                self._track_playlist(info, index=index if confirmed else None)
+                self.async_set_updated_data(info)
+                return
         if isinstance(item, dict) and item.get("name"):
             info = {
                 **(self.data or {}),
@@ -522,17 +591,15 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
                 "play_duration": item.get("duration"),
                 "next_time": 0,
             }
-            info.pop("playback_estimated", None)
+            if native:
+                info["playback_estimated"] = True
+            else:
+                info.pop("playback_estimated", None)
             self._track_playlist(info, index=index)
+            self.async_set_updated_data(info)
         else:
-            info = await self._api.get_device_info(wake=False)
-            if not info:
-                self._stop_playlist_clock()
-                self._store.async_delay_save(self._cache_contents, 1)
-                return
             self._stop_playlist_clock()
-            self._track_playlist(info)
-        self.async_set_updated_data(info)
+            self._store.async_delay_save(self._cache_contents, 1)
 
     async def async_start_playlist(self, name: str) -> bool:
         async with self._playlist_lock:
@@ -671,6 +738,14 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         super().async_set_updated_data(data)
         self._store.async_delay_save(self._cache_contents, 1)
 
+    def _claim_daily_refresh(self) -> bool:
+        now = time.time()
+        if now - max(self._playlists_last_attempt, self._playlists_updated_at) < _PLAYLIST_CACHE_TTL:
+            return False
+        self._playlists_last_attempt = now
+        self._store.async_delay_save(self._cache_contents, 1)
+        return True
+
     async def _read_frame(self, *, wake: bool, refresh_playlists: bool = True) -> dict[str, Any] | None:
         previous = self.data
         data = await self._api.get_device_info(wake=wake)
@@ -680,13 +755,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
             when = await self._api.get_next_pull_wake()
             if when is not None:
                 self._schedule_wake(when)
-            if (
-                refresh_playlists
-                and time.time() - max(self._playlists_last_attempt, self._playlists_updated_at) >= _PLAYLIST_CACHE_TTL
-                and not self._playlist_lock.locked()
-            ):
-                self._playlists_last_attempt = time.time()
-                self._store.async_delay_save(self._cache_contents, 1)
+            if refresh_playlists and not self._playlist_lock.locked() and self._claim_daily_refresh():
                 if self.playlists_cached:
                     try:
                         await self.async_refresh_playlists()

@@ -7,6 +7,7 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 ## [Unreleased]
 
+- On 28.5-inch firmware 0.3.4 or later, Home Assistant checks the active photo after the frame’s scheduled change. If Wi-Fi is unavailable, Home Assistant tracks playback locally without waking the frame. Diagnostics include the last ten scheduled checks.
 - Adding a photo to a different gallery now opens its preview even when a gallery filter is active.
 - Upload and delete actions require an administrator and a frame target. Direct file paths and URLs use Home Assistant’s allowlists. Wi-Fi setup identifies the Bluetooth recipient, and the integration verifies the frame before accepting a changed IP address.
 - Dashboard artwork now appears for photos the frame shows but does not list, such as photos sent from the BLOOMIN8 app. If the frame falls asleep before Home Assistant caches the preview, Home Assistant tries one Bluetooth wake per confirmed photo change. When the photo matches a Library photo, the media player’s new `library_photo` attribute names it and the Library marks it **Now showing**.
