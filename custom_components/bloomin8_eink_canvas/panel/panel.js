@@ -629,6 +629,7 @@ class Bloomin8LibraryPanel extends LitElement {
     if (!grid) return;
     let anchor;
     this._sortable = Sortable.create(grid, {
+      draggable: ".image",
       handle: ".playlist-tile",
       animation: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 140,
       delay: 220,
@@ -664,7 +665,7 @@ class Bloomin8LibraryPanel extends LitElement {
     const target = index + offset;
     this._moveItem(index, target);
     await this.updateComplete;
-    grid.children[target]?.querySelector("button")?.focus();
+    grid.children[target]?.querySelector(".playlist-tile")?.focus();
   }
 
   _removePlaylistPhotos() {
@@ -2205,13 +2206,10 @@ class Bloomin8LibraryPanel extends LitElement {
               <button type="button" class="button button-destructive" ?disabled=${!removal.size}
                 @click=${this._removePlaylistPhotos}>Remove selected</button>
             ` : html`
-              <button type="submit" class="button button-primary" form="playlist-editor" ?disabled=${this._busy || !draft.name.trim() || this._playlistNameHasSpaces}>Save</button>
-              <button type="button" class="button button-icon" title="Add photos" aria-label="Add photos"
-                ?disabled=${this._busy} @click=${this._addImages}><span class="plus" aria-hidden="true"></span></button>
-              <button type="button" class="button button-icon" title="Remove photos" aria-label="Remove photos"
-                ?disabled=${this._busy || !draft.items.length} @click=${() => { this._playlistRemoval = new Set(); }}>
-                <span aria-hidden="true">−</span>
-              </button>`}
+              ${draft.items.length ? html`
+                <button type="button" class="button button-ghost" ?disabled=${this._busy}
+                  @click=${() => { this._playlistRemoval = new Set(); }}>Remove photos</button>` : nothing}
+              <button type="submit" class="button button-primary" form="playlist-editor" ?disabled=${this._busy || !draft.name.trim() || this._playlistNameHasSpaces}>Save</button>`}
           </div>
         </div>
         ${this._playlistHeading(draft.name.trim() || "New playlist")}
@@ -2230,11 +2228,21 @@ class Bloomin8LibraryPanel extends LitElement {
                     .value=${draft.hours} @input=${(e) => this._changeDraft({ hours: e.target.value })}>
                 </label>`}
             </div>`}
-            ${draft.items.length ? html`
-              <ol class="image-grid playlist-grid ${draft.type === "time" ? "schedule-list" : ""} ${sortable ? "playlist-sortable" : ""}" aria-label="Playlist photos">
-                ${repeat(draft.items, item => item, (item, index) => this._renderPlaylistTile(item, index))}
-              </ol>
-              ${sortable ? html`<p class="playlist-reorder-hint">Hold and drag a photo to reorder.</p>` : nothing}` : html`<p class="empty">Choose photos to build this playlist.</p>`}
+            <ol class="image-grid playlist-grid ${draft.type === "time" ? "schedule-list" : ""} ${sortable ? "playlist-sortable" : ""}" aria-label="Playlist photos">
+              ${repeat(draft.items, item => item, (item, index) => this._renderPlaylistTile(item, index))}
+              ${removal ? nothing : html`
+                <li role="none">
+                  <button type="button" class="button add-photos-tile" @click=${this._addImages}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M4 20l9-9 8 8M19 2v6m-3-3h6"></path>
+                      <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    </svg>
+                    Add photos
+                  </button>
+                </li>`}
+            </ol>
+            ${sortable ? html`<p class="playlist-reorder-hint">Hold and drag a photo to reorder.</p>` : nothing}
           </fieldset>
         </form>
       </section>`;

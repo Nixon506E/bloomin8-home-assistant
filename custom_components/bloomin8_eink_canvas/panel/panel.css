@@ -527,6 +527,15 @@ fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .schedule-list :is(time, input[type="time"]) { grid-column: 2 / -1; justify-self: start; margin-inline-start: 8px; font-variant-numeric: tabular-nums; }
 .schedule-list .playback-badge { inset-block-end: 14px; }
 .remove-from-playlist { white-space: normal; }
+.add-photos-tile {
+  width: 100%;
+  aspect-ratio: 1;
+  flex-direction: column;
+  padding: 0;
+  border: 1px dashed var(--muted-foreground);
+  border-radius: calc(var(--radius) * 1.4);
+}
+.add-photos-tile[aria-busy="true"] svg { display: none; }
 .playlist-tile { width: 100%; padding: 0; border: 0; border-radius: 0; cursor: grab; }
 .playlist-tile:active { cursor: grabbing; }
 .playlist-tile:focus-visible { outline-offset: -3px; }

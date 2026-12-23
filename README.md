@@ -119,7 +119,7 @@ The frame caches up to 50 photos across collections. It reuses a photo by its me
 
 Select **Now playing** in the Library to open the current photo, playlist, or Image Collection. Photos outside the Library open as read-only previews when Home Assistant has cached the artwork. On mobile, tap **Playlists ›** to see all playlists or create one.
 
-In the fixed-duration playlist editor, hold and drag a photo to reorder it. On 28.5-inch frames running 0.3.4 or later, playlist and gallery names can contain spaces, **Play from this photo** jumps directly to a photo, and **Next photo** follows the saved order after an edit.
+Use the **Add photos** tile to pick photos from the Library. Select **Remove photos** to take photos out of the playlist without deleting them from the Library. In the fixed-duration playlist editor, hold and drag a photo to reorder it. On 28.5-inch frames running 0.3.4 or later, playlist and gallery names can contain spaces, **Play from this photo** jumps directly to a photo, and **Next photo** follows the saved order after an edit.
 
 On other firmware, use a hyphen or underscore instead of a space. Home Assistant restarts an edited playlist on **Next photo** and steps through it to reach the correct photo. Intermediate photos can appear. Home Assistant also steps through the playlist when you select a later occurrence of the same photo.
 
