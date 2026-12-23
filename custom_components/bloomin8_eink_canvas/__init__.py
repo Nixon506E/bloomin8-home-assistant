@@ -12,7 +12,7 @@ import re
 import unicodedata
 from urllib.parse import urlparse
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageOps
 import aiohttp
@@ -60,6 +60,9 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+if TYPE_CHECKING:
+    from .collection import CollectionFollower
+
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -71,6 +74,7 @@ class RuntimeData:
     api_client: EinkCanvasApiClient
     coordinator: EinkCanvasDeviceInfoCoordinator
     library: FrameLibrary | None = None
+    follower: CollectionFollower | None = None
     _library_sync_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _shown_photo_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
 
@@ -164,6 +168,11 @@ class RuntimeData:
 
 # Extend ConfigEntry to type hint runtime_data
 type EinkCanvasConfigEntry = ConfigEntry[RuntimeData]
+
+
+async def async_stop_following(runtime: RuntimeData) -> None:
+    if runtime.follower and runtime.follower.entity_id:
+        await runtime.follower.stop()
 
 
 # Supported platforms
@@ -360,6 +369,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EinkCanvasConfigEntry) -
     # Load cached data from disk first (survives HA restarts).
     await coordinator.async_load_cached_data()
     await library.async_load()
+    from .collection import CollectionFollower
+
+    runtime_data.follower = CollectionFollower(hass, entry, library)
     # A saved snapshot or Bluetooth wake route lets the Library work while the frame sleeps.
     needs_first_contact = coordinator.data is None and not mac_address
     if needs_first_contact:
@@ -711,6 +723,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 )
             except (ValueError, OSError, Image.DecompressionBombError):
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="read_image") from None
+            if call.data["show_now"]:
+                await async_stop_following(entry.runtime_data)
             library = entry.runtime_data.library
             if library is None or not await library.async_upload_image(
                 jpeg, _sanitize_filename(filename), gallery=call.data["gallery"], show_now=call.data["show_now"],
@@ -850,6 +864,7 @@ def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="frame_data")
 
         async def upload(entry: EinkCanvasConfigEntry) -> None:
+            await async_stop_following(entry.runtime_data)
             if not await entry.runtime_data.api_client.upload_dithered_image_data(raw, call.data["filename"]):
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="invalid_frame_data")
             await entry.runtime_data.coordinator.async_request_refresh()

@@ -203,6 +203,7 @@ class ShownPhotoLibraryTests(IsolatedAsyncioTestCase):
         await self.cache.async_match_shown_photo(SHOWN)
         entry = Mock()
         entry.runtime_data.library = self.cache
+        entry.runtime_data.follower = None
         player = EinkDisplayMediaPlayer(Mock(data={"image": SHOWN, "play_type": 0}), Mock(), entry, "Frame")
         self.assertEqual(player.extra_state_attributes, {"play_type": 0, "library_photo": LISTED})
         self.assertEqual(player.media_image_hash, self.cache.image(LISTED)["preview"])
@@ -216,6 +217,7 @@ class ShownPhotoLibraryTests(IsolatedAsyncioTestCase):
 class ShownPhotoRuntimeTests(IsolatedAsyncioTestCase):
     def setUp(self):
         self.library = Mock(
+            collection={},
             async_match_shown_photo=AsyncMock(return_value=True), async_refresh=AsyncMock(return_value=0),
             async_claim_preview_wake=AsyncMock(return_value=False),
         )

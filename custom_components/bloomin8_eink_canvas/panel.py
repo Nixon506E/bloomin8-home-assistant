@@ -24,7 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.hass_dict import HassKey
 
-from . import EinkCanvasConfigEntry, RuntimeData, _sanitize_filename, _portrait_resolution, _to_jpeg_bytes
+from . import EinkCanvasConfigEntry, RuntimeData, async_stop_following, _sanitize_filename, _portrait_resolution, _to_jpeg_bytes
 from .playlist_timing import MAX_FRAME_TIME
 from .media_input import MAX_IMAGE_BYTES
 from .const import (
@@ -41,7 +41,7 @@ from .const import (
     is_path_segment,
     supports_playlist_fixes,
 )
-from .library import PREVIEW_MEDIA_TYPE, FrameLibrary
+from .library import COLLECTION_GALLERY, PREVIEW_MEDIA_TYPE, FrameLibrary
 
 _PANEL_PATH = "bloomin8"
 _ASSET_URL = f"/{DOMAIN}_panel"
@@ -108,7 +108,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     hass.data[_MODULE_URL] = f"{_ASSET_URL}/panel.js?v={revision}"
     hass.http.register_view(PanelImageUploadView)
     hass.http.register_view(PanelRippleUploadView)
-    for command in (_ws_ripples, _ws_frames, _ws_galleries, _ws_playlists, _ws_refresh, _ws_preview, _ws_update):
+    for command in (_ws_collections, _ws_ripples, _ws_frames, _ws_galleries, _ws_playlists, _ws_refresh, _ws_preview, _ws_update):
         websocket_api.async_register_command(hass, command)
 
 
@@ -193,6 +193,7 @@ def _ws_frames(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
                 ),
                 "battery": (runtime.coordinator.data or {}).get("battery"),
                 "playlist_name_spaces": supports_playlist_fixes(runtime.coordinator.data),
+                "image_collection": runtime.follower.entity_id if runtime.follower else None,
                 "library_synced": _library(runtime).synced and runtime.coordinator.playlists_cached,
                 "screen": {
                     "width": width,
@@ -222,7 +223,7 @@ async def _ws_galleries(
     library = _library(_frame(hass, entry_id))
     if "name" not in msg and not msg.get("all_images"):
         connection.send_result(msg["id"], [
-            {"name": name, "label": library.gallery_title(name)} for name in library.galleries
+            {"name": name, "label": library.gallery_title(name)} for name in library.galleries if name != COLLECTION_GALLERY
         ])
         return
 
@@ -231,7 +232,7 @@ async def _ws_galleries(
     connection.send_result(msg["id"], {
         "images": [
             _image(f"/gallerys/{gallery}/{name}", player, library)
-            for gallery in galleries
+            for gallery in galleries if gallery != COLLECTION_GALLERY
             for name in library.galleries.get(gallery, {})
         ],
     })
@@ -397,6 +398,8 @@ async def _ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     api = runtime.api_client
     update = msg["update"]
     operation = update["operation"]
+    if operation in ("show_image", "show_playlist", "play_from_photo"):
+        await async_stop_following(runtime)
     match operation:
         case "create_gallery":
             success = await _library(runtime).async_create_gallery(update["name"])
@@ -450,6 +453,48 @@ async def _ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     if operation == "show_image":
         await runtime.coordinator.async_request_refresh()
     connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/collections",
+    **_ENTRY,
+    vol.Required("action"): vol.Any(
+        {vol.Required("operation"): vol.In(("list", "previous", "next", "stop"))},
+        {vol.Required("operation"): "browse", vol.Required("entity_id"): str},
+        {vol.Required("operation"): "follow", vol.Required("entity_id"): str, vol.Optional("item"): str},
+        {vol.Required("operation"): "preview", vol.Required("entity_id"): str, vol.Required("item"): str},
+        {vol.Required("operation"): "save", vol.Required("entity_id"): str, vol.Required("item"): str,
+         vol.Required("gallery"): _GALLERY},
+    ),
+})
+@websocket_api.async_response
+async def _ws_collections(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    follower = _frame(hass, msg["entry_id"]).follower
+    if not follower:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="frame_unavailable")
+    action = msg["action"]
+    entity_id = action.get("entity_id", "")
+    result: Any = None
+    try:
+        match action["operation"]:
+            case "list":
+                result = follower.collections()
+            case "browse":
+                result = await follower.browse(entity_id)
+            case "preview":
+                result = await follower.preview(entity_id, action["item"])
+            case "follow":
+                await follower.follow(entity_id, action.get("item"))
+            case "save":
+                result = await follower.save(entity_id, action["item"], action["gallery"])
+            case "stop":
+                await follower.stop()
+            case "previous" | "next":
+                await follower.step(action["operation"] == "previous")
+    except (OSError, ValueError) as err:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="read_image") from err
+    connection.send_result(msg["id"], result)
 
 
 def _ripple_panel_state(runtime: RuntimeData, state: dict[str, Any]) -> dict[str, Any]:
@@ -570,6 +615,7 @@ class PanelImageUploadView(HomeAssistantView):
             if not is_path_segment(image.filename):
                 raise web.HTTPBadRequest(text="Choose a data file with a valid filename.")
             try:
+                await async_stop_following(runtime)
                 accepted = await runtime.api_client.upload_dithered_image_data(raw, image.filename)
             except HomeAssistantError as err:
                 raise web.HTTPBadGateway(text=str(err)) from err

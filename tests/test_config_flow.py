@@ -510,7 +510,7 @@ class FrameSetupTests(IsolatedAsyncioTestCase):
             patch.object(integration, "EinkCanvasApiClient"),
             patch.object(integration, "EinkCanvasDeviceInfoCoordinator", return_value=coordinator),
             patch.object(integration.dr, "async_get"),
-            patch.object(integration, "FrameLibrary", return_value=Mock(async_load=AsyncMock())),
+            patch.object(integration, "FrameLibrary", return_value=Mock(collection={}, async_load=AsyncMock())),
             patch("custom_components.bloomin8_eink_canvas.panel.async_show_panel"),
         ):
             self.assertTrue(await integration.async_setup_entry(hass, entry))
@@ -536,7 +536,7 @@ class FrameSetupTests(IsolatedAsyncioTestCase):
             patch.object(integration, "EinkCanvasApiClient"),
             patch.object(integration, "EinkCanvasDeviceInfoCoordinator", return_value=coordinator),
             patch.object(integration.dr, "async_get") as registry,
-            patch.object(integration, "FrameLibrary", return_value=Mock(async_load=AsyncMock())),
+            patch.object(integration, "FrameLibrary", return_value=Mock(collection={}, async_load=AsyncMock())),
             patch("custom_components.bloomin8_eink_canvas.panel.async_show_panel"),
         ):
             await integration.async_setup_entry(hass, entry)
@@ -571,7 +571,7 @@ class FrameSetupTests(IsolatedAsyncioTestCase):
             patch.object(integration, "_migrate_frame_ids"),
             patch.object(integration.dr, "async_get"),
             patch.object(integration, "EinkCanvasDeviceInfoCoordinator", return_value=coordinator),
-            patch.object(integration, "FrameLibrary", return_value=Mock(async_load=AsyncMock())),
+            patch.object(integration, "FrameLibrary", return_value=Mock(collection={}, async_load=AsyncMock())),
             patch("custom_components.bloomin8_eink_canvas.panel.async_show_panel"),
         ):
             await integration.async_setup_entry(hass, entry)
@@ -763,7 +763,7 @@ class FrameSetupTests(IsolatedAsyncioTestCase):
         self.enterContext(patch.object(integration.dr, "async_get"))
         self.enterContext(patch.object(integration, "EinkCanvasApiClient"))
         self.enterContext(patch.object(integration, "EinkCanvasDeviceInfoCoordinator", return_value=coordinator))
-        self.enterContext(patch.object(integration, "FrameLibrary", return_value=Mock(async_load=AsyncMock())))
+        self.enterContext(patch.object(integration, "FrameLibrary", return_value=Mock(collection={}, async_load=AsyncMock())))
         with self.assertRaises(integration.ConfigEntryNotReady) as raised:
             await integration.async_setup_entry(hass, entry)
         self.assertEqual(raised.exception.translation_key, "first_contact")

@@ -107,6 +107,14 @@ When supplying a file path or URL directly, [configure the Home Assistant allowl
 
 If a photo upload is interrupted, use **Refresh library** before uploading it again. The frame can save an image before Home Assistant receives its filename.
 
+## Image Collections
+
+Open the Library menu and choose **Follow image collection**. Pick a collection or use **+** to create one in Home Assistant. **Follow** shows the current photo. **Play from here** selects a photo for everyone following that collection.
+
+Home Assistant controls when the photo changes. Use an automation, or select **Previous** or **Next** in the media player or under **Manage**. To disconnect the frame, select **Stop following** or play a different photo or local playlist on the frame.
+
+The frame caches up to 50 photos across collections. It reuses a photo by its media ID and gets a fresh snapshot for cameras. **Save to Library** keeps a permanent copy that you can add to local playlists.
+
 ## Local playlists
 
 In the fixed-duration playlist editor, hold and drag a photo to reorder it. On 28.5-inch frames running 0.3.4 or later, playlist and gallery names can contain spaces, **Play from this photo** jumps directly to a photo, and **Next photo** follows the saved order after an edit.

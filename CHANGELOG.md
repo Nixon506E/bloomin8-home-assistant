@@ -12,6 +12,12 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 - Upload and delete actions require an administrator and a frame target. Direct file paths and URLs use Home Assistant’s allowlists. Wi-Fi setup identifies the Bluetooth recipient, and the integration verifies the frame before accepting a changed IP address.
 - Dashboard artwork now appears for photos the frame shows but does not list, such as photos sent from the BLOOMIN8 app. If the frame falls asleep before Home Assistant caches the preview, Home Assistant tries one Bluetooth wake per confirmed photo change. When the photo matches a Library photo, the media player’s new `library_photo` attribute names it and the Library marks it **Now showing**.
 
+### Image Collections
+
+- Follow a Home Assistant Image Collection from the Library. Use Previous and Next in the media player to change the collection for all followers.
+- Save collection photos to a gallery. The frame keeps up to 50 temporary photos for reuse.
+- Swipe between photos in the viewer or use the arrows on desktop. On mobile, use **View all** to see every playlist.
+
 ### Photo color profiles
 - Uploads and previews convert photos with a compatible embedded ICC profile to sRGB.
 

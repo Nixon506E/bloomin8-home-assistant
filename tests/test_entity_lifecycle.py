@@ -12,6 +12,7 @@ class EntityTests(IsolatedAsyncioTestCase):
     def setUp(self):
         self.hass = Mock()
         self.entry = Mock(data={"host": "frame.local"}, options={})
+        self.entry.runtime_data.follower = None
         self.coord = self.entry.runtime_data.coordinator
         self.coord.data = {"battery": 79, "width": 480, "height": 800, "sta_ssid": "Home", "free_size": 8192}
         self.coord.last_successful_update = datetime.now(UTC)

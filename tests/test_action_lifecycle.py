@@ -27,6 +27,7 @@ class ActionTests(IsolatedAsyncioTestCase):
         }
         self.entry = Mock(entry_id="one", title="Living Room", options={})
         self.runtime = self.entry.runtime_data
+        self.runtime.follower = None
         self.runtime.library = AsyncMock()
         self.runtime.coordinator = AsyncMock(data={"width": 12, "height": 16})
         self.runtime.api_client = AsyncMock()
@@ -103,6 +104,7 @@ class ActionTests(IsolatedAsyncioTestCase):
 
     async def test_raw_upload_empty_data_and_partial_failure(self):
         second = Mock(entry_id="two", title="Kitchen")
+        second.runtime_data.follower = None
         second.runtime_data.api_client = AsyncMock()
         second.runtime_data.coordinator = AsyncMock()
         self.hass.config_entries.async_loaded_entries.return_value = [self.entry, second]

@@ -27,9 +27,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.exceptions import HomeAssistantError
 
 from .coordinator import EinkCanvasDeviceInfoCoordinator
-from . import EinkCanvasConfigEntry
+from . import EinkCanvasConfigEntry, async_stop_following
 from . import _convert_to_rgb, _encode_upload_jpeg, _portrait_resolution, _process_with_orientation
-from .library import PREVIEW_MEDIA_TYPE
+from .library import COLLECTION_GALLERY, PREVIEW_MEDIA_TYPE
 from .media_input import download_image, open_image, read_local_image, read_resolved_image
 
 from .const import (
@@ -105,6 +105,8 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
         features = MediaPlayerEntityFeature.PLAY_MEDIA | MediaPlayerEntityFeature.BROWSE_MEDIA
+        if self._following:
+            return features | MediaPlayerEntityFeature.NEXT_TRACK | MediaPlayerEntityFeature.PREVIOUS_TRACK
         if self.coordinator.data and self.coordinator.data.get("play_type") in (1, 2, "1", "2"):
             features |= MediaPlayerEntityFeature.NEXT_TRACK
         return features
@@ -178,6 +180,9 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
     def extra_state_attributes(self) -> dict[str, Any]:
         mode = (self.coordinator.data or {}).get("play_type")
         attrs: dict[str, Any] = {"play_type": int(str(mode))} if str(mode) in ("0", "1", "2") else {}
+        if (follower := self._config_entry.runtime_data.follower) and follower.entity_id:
+            attrs["image_collection"] = follower.entity_id
+            attrs["collection_error"] = follower.error
         if (self.coordinator.data or {}).get("playback_estimated"):
             attrs["playback_estimated"] = True
         library = self._config_entry.runtime_data.library
@@ -187,7 +192,15 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
         return attrs
 
     @property
+    def _following(self) -> str | None:
+        follower = self._config_entry.runtime_data.follower
+        return follower.entity_id if follower else None
+
+    @property
     def media_playlist(self) -> str | None:
+        if self._following:
+            state = self.hass.states.get(self._following)
+            return state.name if state else self._following
         data = self.coordinator.data or {}
         if data.get("play_type") in (2, "2"):
             return data.get("playlist") or None
@@ -229,9 +242,16 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
         """Update entity state from cached coordinator/runtime data (no I/O)."""
         self._apply_device_info(self.coordinator.data)
 
+    async def async_media_previous_track(self) -> None:
+        if (follower := self._config_entry.runtime_data.follower) and follower.entity_id:
+            await follower.step(True)
+
     async def async_media_next_track(self) -> None:
         """Play next track (show next image)."""
         runtime = self._config_entry.runtime_data
+        if runtime.follower and runtime.follower.entity_id:
+            await runtime.follower.step(False)
+            return
         if not await runtime.coordinator.async_next_photo():
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="next_photo")
 
@@ -242,6 +262,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
 
         if media_type == MediaType.PLAYLIST:
             name = media_id.removeprefix("playlist:")
+            await async_stop_following(runtime_data)
             if not name or not await runtime_data.coordinator.async_start_playlist(name):
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="start_playlist")
             return
@@ -264,6 +285,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="playlist_photo") from err
             if not name or index < 0 or not path.startswith("/gallerys/"):
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="playlist_photo")
+            await async_stop_following(runtime_data)
             await runtime_data.coordinator.async_play_from_photo(unquote(name), index, path)
             return
 
@@ -273,6 +295,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
 
             # Guard clause: Handle gallery images directly
             if media_id.startswith("/gallerys/"):
+                await async_stop_following(runtime_data)
                 success = await api_client.show_image(media_id)
                 if success:
                     _LOGGER.debug(f"Successfully displayed image via /show API: {media_id}")
@@ -300,6 +323,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
             gallery = "default"
             if runtime_data.library is None:
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="library_unavailable")
+            await async_stop_following(runtime_data)
             uploaded_path = await runtime_data.library.async_upload_image(
                 processed_image_data, filename, gallery, show_now=True,
             )
@@ -434,7 +458,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
                 can_play=False,
                 can_expand=True,
             )
-            for name in names
+            for name in names if name != COLLECTION_GALLERY
         ]
         children.append(BrowseMedia(
             title="Playlists",
@@ -465,7 +489,7 @@ class EinkDisplayMediaPlayer(CoordinatorEntity[EinkCanvasDeviceInfoCoordinator],
         """Browse images in a specific gallery."""
         runtime_data = self._config_entry.runtime_data
         library = runtime_data.library
-        names = library.galleries.get(gallery_name, {}) if library is not None else ()
+        names = library.galleries.get(gallery_name, {}) if library is not None and gallery_name != COLLECTION_GALLERY else ()
         children = [
             self._browse_frame_image(f"/gallerys/{gallery_name}/{name}", name) for name in names
         ]

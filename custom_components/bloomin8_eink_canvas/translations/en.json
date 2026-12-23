@@ -373,6 +373,12 @@
         "read_gallery": {
             "message": "Could not read gallery {gallery}."
         },
+        "collection_unavailable": {
+            "message": "This image collection or photo is unavailable. Open the collection again."
+        },
+        "collection_cleanup": {
+            "message": "Could not free space in the frame's image collection cache."
+        },
         "read_image": {
             "message": "Could not read the selected image."
         },

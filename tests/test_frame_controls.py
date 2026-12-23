@@ -182,6 +182,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
     def test_cached_photo_and_active_playlist(self):
         coordinator = Mock(data={})
         entry = Mock()
+        entry.runtime_data.follower = None
         entry.runtime_data.library = None
         player = EinkDisplayMediaPlayer(coordinator, Mock(), entry, "Frame")
         self.assertIsNone(player.media_content_id)
@@ -206,7 +207,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
             entry = SimpleNamespace(
                 entry_id=host,
                 data={"host": host},
-                runtime_data=SimpleNamespace(frame_id=host, api_client=api, coordinator=coordinator),
+                runtime_data=SimpleNamespace(frame_id=host, api_client=api, coordinator=coordinator, follower=None),
             )
             add = Mock()
             await button.async_setup_entry(hass, entry, add)
@@ -340,6 +341,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
         with patch.object(api_client, "async_get_clientsession", return_value=session):
             client = api_client.EinkCanvasApiClient(hass, f"{server.host}:{server.port}")
         entry = Mock(options={})
+        entry.runtime_data.follower = None
         entry.runtime_data.api_client = client
         entry.runtime_data.coordinator = AsyncMock()
         entry.runtime_data.library.async_upload_image = client.upload_image
@@ -366,6 +368,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
 
     async def test_play_image_entity_uses_a_snapshot(self):
         entry = Mock()
+        entry.runtime_data.follower = None
         api = entry.runtime_data.api_client = AsyncMock()
         entry.runtime_data.library = Mock(
             async_upload_image=AsyncMock(return_value="/gallerys/default/resolved.jpg"),
@@ -389,6 +392,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
 
     async def test_play_camera_uses_stream_when_snapshot_is_unavailable(self):
         entry = Mock()
+        entry.runtime_data.follower = None
         api = entry.runtime_data.api_client = AsyncMock()
         entry.runtime_data.library = Mock(
             async_upload_image=AsyncMock(return_value="/gallerys/default/camera.jpg"),
@@ -414,6 +418,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
 
     async def test_browse_and_play_frame_playlist(self):
         entry = Mock()
+        entry.runtime_data.follower = None
         entry.runtime_data.library = Mock(synced=True, galleries={"default": {}})
         entry.runtime_data.library.image.return_value = {"preview": "cached"}
         api = entry.runtime_data.api_client = AsyncMock()
@@ -526,6 +531,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
         coordinator = Mock(data={}, async_request_refresh=AsyncMock(), async_refresh_frame=AsyncMock())
         api.show_image = AsyncMock(return_value=True)
         entry = Mock()
+        entry.runtime_data.follower = None
         entry.runtime_data.api_client = api
         entry.runtime_data.coordinator = coordinator
         player = EinkDisplayMediaPlayer(coordinator, Mock(), entry, "Frame")
@@ -562,6 +568,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
     async def test_dashboard_and_browse_artwork_read_saved_previews(self):
         api = AsyncMock()
         entry = Mock()
+        entry.runtime_data.follower = None
         path = "/gallerys/default/photo.jpg"
         coordinator = Mock(data={"image": path}, last_contact_success=False)
         directory = Path(self.enterContext(TemporaryDirectory()))

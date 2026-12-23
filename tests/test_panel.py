@@ -30,7 +30,7 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
         self.hass.async_add_executor_job = AsyncMock(side_effect=lambda work, *args: work(*args))
         with patch.object(panel.websocket_api, "async_register_command") as register:
             await panel.async_setup_panel(self.hass)
-        self.assertEqual(register.call_count, 7)
+        self.assertEqual(register.call_count, 8)
         self.assertEqual([call.args[0] for call in self.hass.http.register_view.call_args_list],
                          [panel.PanelImageUploadView, panel.PanelRippleUploadView])
         with (
@@ -155,6 +155,7 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
                         "idle_entity_id": "select.living_room_idle",
                         "battery_entity_id": "sensor.living_room_battery", "battery": 64,
                         "playlist_name_spaces": False,
+                        "image_collection": None,
                         "library_synced": galleries_synced and playlists_cached,
                         "screen": {
                             "width": 480, "height": 800,

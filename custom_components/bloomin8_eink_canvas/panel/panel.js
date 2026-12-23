@@ -116,6 +116,11 @@ class Bloomin8LibraryPanel extends LitElement {
     _advancingFrames: { state: true },
     _currentPhoto: { state: true },
     _estimatedPhoto: { state: true },
+    _following: { state: true },
+    _collectionError: { state: true },
+    _savingTo: { state: true },
+    _collections: { state: true },
+    _collectionPhotos: { state: true },
     _activePlaylist: { state: true },
     _singlePhoto: { state: true },
     _lastFrame: { state: true },
@@ -138,7 +143,9 @@ class Bloomin8LibraryPanel extends LitElement {
 
   set hass(hass) {
     const frame = this._frames.find(({ id }) => id === this._frameId);
-    if ([frame?.battery_entity_id, frame?.idle_entity_id].some(
+    const watched = [frame?.battery_entity_id, frame?.idle_entity_id, this._following, this._collectionId];
+    if (this._section === "collections" && this._collections) watched.push(...this._collections);
+    if (watched.some(
       (id) => id && this._hass?.states?.[id] !== hass.states?.[id]
     )) {
       this.requestUpdate();
@@ -163,6 +170,7 @@ class Bloomin8LibraryPanel extends LitElement {
   }
 
   disconnectedCallback() {
+    this._observer?.disconnect();
     this._closeRipplePreview();
     this._navigationWindow.removeEventListener("popstate", this._onPopState);
     clearTimeout(this._noticeTimeout);
@@ -231,6 +239,7 @@ class Bloomin8LibraryPanel extends LitElement {
       localStorage.setItem(this._storageKey, id);
     } catch {}
     this._section = undefined;
+    this._collectionId = undefined;
     this._updatePlayback();
     this._galleries = [];
     this._playlists = [];
@@ -256,7 +265,10 @@ class Bloomin8LibraryPanel extends LitElement {
     // The library copy of the photo on screen, which can have another name than the one the frame reports.
     this._currentPhoto = player?.attributes.library_photo ?? player?.attributes.media_content_id;
     this._estimatedPhoto = player?.attributes.playback_estimated;
-    this._activePlaylist = player?.attributes.media_playlist;
+    const frame = this._frames.find((item) => item.id === this._frameId);
+    this._following = player ? player.attributes.image_collection : frame?.image_collection;
+    this._collectionError = player?.attributes.collection_error;
+    this._activePlaylist = this._following ? undefined : player?.attributes.media_playlist;
     this._singlePhoto = Boolean(this._currentPhoto && player?.attributes.play_type === 0);
   }
 
@@ -266,6 +278,19 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _backFromSection() {
     if (this._busy) return;
+    if (this._section === "collection" || this._section === "collections") {
+      this._observer?.disconnect();
+      this._collectionPhotos = [];
+      this._error = "";
+      if (this._section === "collection" && !this._fromBanner) {
+        this._section = "collections";
+      } else {
+        this._section = undefined;
+        this._collections = undefined;
+      }
+      this._collectionId = undefined;
+      return;
+    }
     if (this._section === "ripples") {
       this._closeRipplePreview();
       this._section = undefined;
@@ -712,7 +737,7 @@ class Bloomin8LibraryPanel extends LitElement {
 
   async _previewPhoto(image, photos, playlist) {
     this._previewPlaylist = playlist;
-    this._previewPhotos = photos.filter((photo) => photo.path);
+    this._previewPhotos = photos.filter((photo) => photo.path || photo.collection);
     await this._showPreviewAt(this._previewPhotos.indexOf(image));
   }
 
@@ -720,6 +745,7 @@ class Bloomin8LibraryPanel extends LitElement {
     const image = this._previewPhotos?.[index];
     if (!image) return;
     this._playlistChoices = undefined;
+    this._savingTo = undefined;
     this._previewIndex = index;
     this._error = "";
     this._previewImage = image;
@@ -727,23 +753,76 @@ class Bloomin8LibraryPanel extends LitElement {
     this.renderRoot.querySelector(".photo-preview")?.showModal();
     this._syncDialogHistory();
     if (!image.thumbnail && this._previewImage === image) this._retryPreview(false);
+    if (image.collection) {
+      const photos = this._previewPhotos;
+      this._loadCollectionPreview(photos[(index + 1) % photos.length]);
+      this._loadCollectionPreview(photos[(index + photos.length - 1) % photos.length]);
+    }
   }
 
-  _startPreviewSwipe(event) {
-    this._previewTouch = !this._photoBusy && !this._playlistChoices && event.touches.length === 1 && !event.target.closest("button")
-      ? event.touches[0] : undefined;
+  _beginDrag(event) {
+    if (!event.isPrimary) return this._cancelDrag();
+    if (event.button !== 0 || this._photoBusy || this._savingTo || this._playlistChoices ||
+        this._previewPhotos.length < 2 || event.target.closest("button")) return;
+    const stage = event.currentTarget;
+    const track = stage.querySelector(".viewer-track");
+    for (const animation of track.getAnimations()) animation.finish();
+    this._drag = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      track, width: stage.clientWidth, offset: 0
+    };
+    stage.setPointerCapture(event.pointerId);
   }
 
-  _endPreviewSwipe(event) {
-    const start = this._previewTouch;
-    this._previewTouch = undefined;
-    const end = event.changedTouches[0];
-    if (!start || this._photoBusy || end.identifier !== start.identifier) return;
-    const dx = end.clientX - start.clientX;
-    const dy = end.clientY - start.clientY;
-    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    this._photoBackdropStart = false;
-    this._showPreviewAt(this._previewIndex + Math.sign(dx));
+  _dragPhoto(event) {
+    const drag = this._drag;
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.offset) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.25) return this._cancelDrag();
+    }
+    drag.offset = Math.max(-drag.width, Math.min(dx, drag.width));
+    drag.track.style.transform = `translate3d(${drag.offset}px,0,0)`;
+  }
+
+  _finishDrag(event) {
+    if (this._drag?.id !== event.pointerId) return;
+    this._dragPhoto(event);
+    const drag = this._drag;
+    if (!drag) return;
+    const threshold = Math.min(80, drag.width * 0.2);
+    const advance = Math.abs(drag.offset) >= threshold && !this._photoBusy && !this._playlistChoices;
+    this._settleDrag(advance ? -Math.sign(drag.offset) : 0);
+  }
+
+  _cancelDrag() {
+    if (this._drag) this._settleDrag(0);
+  }
+
+  _settleDrag(direction) {
+    const {track, width, offset} = this._drag;
+    this._drag = undefined;
+    track.style.transform = "";
+    if (direction) this._movePreview(direction);
+    // The new photo becomes the center slide. Keep it under the finger until release.
+    const remaining = offset + direction * width;
+    if (remaining && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      track.animate([
+        {transform:`translate3d(${remaining}px,0,0)`},
+        {transform:"translate3d(0,0,0)"}
+      ], {duration: 200, easing:"cubic-bezier(.2,.75,.25,1)"});
+    }
+  }
+
+  _neighbor(direction) {
+    const photos = this._previewPhotos;
+    if (photos.length < 2 || this._playlistChoices || this._photoBusy) return nothing;
+    const photo = photos[(this._previewIndex + direction + photos.length) % photos.length];
+    return html`<div class="viewer-neighbor" aria-hidden="true" style=${"left:" + direction * 100 + "%"}>
+      ${photo.thumbnail ? html`<img draggable="false" alt="" src=${photo.thumbnail}>` : nothing}
+    </div>`;
   }
 
   async _choosePhotoPlaylist(event) {
@@ -812,6 +891,7 @@ class Bloomin8LibraryPanel extends LitElement {
       try {
         await this._update("delete_image", { path });
         this._libraryImages = this._libraryImages.filter((photo) => photo.path !== path);
+        if (this._previewImage.collection) this._previewImage.path = null;
         dialog.close();
       } finally {
         this._deletingPreview = false;
@@ -834,6 +914,7 @@ class Bloomin8LibraryPanel extends LitElement {
   async _retryPreview(wake) {
     const image = this._previewImage;
     if (!image || image.loading) return;
+    if (image.collection) return this._loadCollectionPreview(image);
     const pending = { ...image, thumbnail: null, loading: true, manualRetry: wake };
     this._previewImage = pending;
     try {
@@ -1093,6 +1174,10 @@ class Bloomin8LibraryPanel extends LitElement {
                 <div class="overflow-items">
                   <button type="button" class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
                     event.currentTarget.closest("details").open = false;
+                    this._browseCollection();
+                  }}>Follow image collection…</button>
+                  <button type="button" class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
+                    event.currentTarget.closest("details").open = false;
                     this._openSection("battery");
                   }}>Battery optimizations…</button>
                   <button type="button" class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
@@ -1147,7 +1232,172 @@ class Bloomin8LibraryPanel extends LitElement {
         </div>` : html`<p class="empty">No BLOOMIN8 frames are configured.</p>`}`;
   }
 
+  _collectionAction(operation, fields = {}) {
+    return this._call("collections", { action: { operation, ...fields } });
+  }
+
+  _collectionName(id) {
+    return this._hass.states?.[id]?.attributes.friendly_name || id;
+  }
+
+  _collectionCover(id) {
+    const url = this._hass.states?.[id]?.attributes.entity_picture;
+    return url ? html`<img src=${url} alt="">` : html`<div class="missing-cover">No preview</div>`;
+  }
+
+  _collectionBanner() {
+    const id = this._following;
+    if (!id) return nothing;
+    return html`
+      <button class="follow-bar" aria-haspopup="dialog" ?disabled=${this._busy}
+        @click=${() => this._browseCollection(id, true)}>
+        <span class="follow-name">
+          ${this._collectionCover(id)}
+          <span><small><i></i>Following</small><strong>${this._collectionName(id)}</strong></span>
+        </span>
+        <span class="button">Manage</span>
+      </button>
+      ${this._collectionError ? html`<p class="message error">Could not display the latest collection photo.</p>` : nothing}`;
+  }
+
+  _browseCollection(id, manage = false) {
+    this._collectionId = id;
+    this._collectionPhotos = [];
+    this._fromBanner = manage;
+    this._section = id ? "collection" : "collections";
+    this._run(async () => {
+      if (!id) {
+        this._collections = await this._collectionAction("list");
+        return;
+      }
+      const photos = await this._collectionAction("browse", { entity_id: id });
+      this._collectionPhotos = photos.map((photo) => ({ ...photo, collection: id }));
+      await this.updateComplete;
+      this._observer = new IntersectionObserver((entries, observer) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting || !target.isConnected) continue;
+          observer.unobserve(target);
+          this._loadCollectionPreview(this._collectionPhotos[Number(target.dataset.index)]);
+        }
+      }, { rootMargin: "180px" });
+      this.renderRoot.querySelectorAll(".collection-grid button").forEach((el) => this._observer.observe(el));
+    });
+  }
+
+  async _loadCollectionPreview(photo) {
+    if (!photo || photo.loading || photo.thumbnail) return;
+    photo.loading = true;
+    try {
+      const data = await this._collectionAction("preview", { entity_id: photo.collection, item: photo.id });
+      photo.thumbnail = "data:image/jpeg;base64," + data;
+    } catch {
+      photo.thumbnail = null;
+    } finally {
+      photo.loading = false;
+      this.requestUpdate();
+    }
+  }
+
+  _controlCollection(event, operation, item) {
+    const button = event.currentTarget;
+    const dialog = button.closest(".photo-preview");
+    this._run(async () => {
+      const follow = operation === "follow";
+      await this._collectionAction(operation, follow ? { entity_id: this._collectionId, item } : {});
+      if (follow || operation === "stop") {
+        dialog?.close();
+        this._following = follow ? this._collectionId : undefined;
+        const frame = this._frames.find((item) => item.id === this._frameId);
+        frame.image_collection = this._following;
+        this._observer?.disconnect();
+        this._collectionPhotos = [];
+        this._collections = undefined;
+        this._collectionId = undefined;
+        this._section = undefined;
+      }
+    }, button);
+  }
+
+  _saveCollectionPhoto(event) {
+    const photo = this._previewImage;
+    if (this._galleries.length > 1 && !this._savingTo) {
+      this._savingTo = this._galleries[0].name;
+      return;
+    }
+    this._run(async () => {
+      photo.path = await this._collectionAction("save", {
+        entity_id: photo.collection, item: photo.id, gallery: this._savingTo || this._galleries[0].name,
+      });
+      this._savingTo = undefined;
+      this._notice = "Photo saved to Library.";
+      await this._loadAllPhotos();
+    }, event.currentTarget);
+  }
+
+  _collectionPages() {
+    const id = this._collectionId;
+    const listing = !id;
+    const active = id && id === this._following;
+    const close = listing || this._fromBanner;
+    const current = this._hass.states?.[id]?.attributes.current_media_id;
+    return html`<div class="collection-page">
+      <div class="collection-top">
+        <button class="button button-icon button-ghost" aria-label=${close ? "Close" : "Back"}
+          ?disabled=${this._busy} @click=${this._backFromSection}>${close ? "×" : "←"}</button>
+        <h2 id="library-dialog-title" tabindex="-1">${listing ? "Follow image collection" : this._collectionName(id)}</h2>
+        ${listing ? html`<a class="button button-icon button-ghost create-collection"
+          aria-label="Create image collection" title="Create image collection"
+          href="/config/helpers/add?domain=collection_image" target="_top">
+          <span class="plus" aria-hidden="true"></span>
+        </a>` : nothing}
+      </div>
+      ${listing ? html`
+        <div class="collection-scroll">
+          ${this._collections?.length ? html`<div class="books">
+            ${this._collections.map((entity) => html`<button class="book" ?disabled=${this._busy}
+              @click=${() => this._browseCollection(entity)}>
+              ${this._collectionCover(entity)}
+              <span>${this._collectionName(entity)}${this._following === entity ? html`<i aria-label="Following"></i>` : nothing}
+                <span class="library-chevron"></span></span>
+            </button>`)}
+          </div>` : this._busy || this._error ? nothing : html`<p class="no-collections">No image collections yet.</p>`}
+        </div>
+      ` : html`
+        <div class="collection-scroll" id="photos">
+          <div class="collection-grid">
+            ${this._collectionPhotos.map((photo, index) => html`
+              <button aria-label=${"Photo " + (index + 1)} data-index=${index}
+                class="button button-media thumbnail" @click=${() => this._previewPhoto(photo, this._collectionPhotos)}>
+                ${photo.thumbnail ? html`<img src=${photo.thumbnail} alt="">`
+                  : photo.thumbnail === null ? "No preview" : html`<span class="spinner"></span>`}
+                ${photo.id === current ? this._photoStatus("Current photo") : nothing}
+              </button>`)}
+          </div>
+          ${!this._collectionPhotos.length && !this._busy && !this._error ? html`<p class="empty">No photos available.</p>` : nothing}
+        </div>
+        <div class="collection-foot">
+          ${active ? html`<span class="playlist-active">Following</span>
+            <div class="collection-controls">
+              ${["previous", "next"].map((action) => {
+                const label = action === "previous" ? "Previous photo" : "Next photo";
+                return html`<button class="button button-icon" aria-label=${label} title=${label}
+                  ?disabled=${this._busy || !current} @click=${(event) => this._controlCollection(event, action)}>
+                  <span class=${action === "previous" ? "next-icon previous-icon" : "next-icon"}></span>
+                </button>`;
+              })}
+            </div>
+            <button class="button" ?disabled=${this._busy}
+              @click=${(event) => this._controlCollection(event, "stop")}>Stop following</button>` :
+          html`<span>${this._frames.find((frame) => frame.id === this._frameId)?.name} will show the current photo and follow changes.</span>
+            <button class="button button-primary" ?disabled=${this._busy || !current}
+              @click=${(event) => this._controlCollection(event, "follow")}>Follow</button>`}
+        </div>
+      `}
+    </div>`;
+  }
+
   _renderSection() {
+    if (this._section === "collection" || this._section === "collections") return this._collectionPages();
     if (this._section === "battery") return this._renderBatteryOptions();
     if (this._section === "manage-galleries") return this._renderGalleryManager();
     if (this._adding) return this._renderPicker();
@@ -1169,6 +1419,7 @@ class Bloomin8LibraryPanel extends LitElement {
           <span>Battery optimizations available</span>
           <button type="button" class="button" ?disabled=${this._busy} @click=${() => this._openSection("battery")}>Review</button>
         </div>` : nothing}
+      ${this._collectionBanner()}
       <div class="library-layout">
         <div class="library-playlists">
           <div class="library-section-header">
@@ -1506,15 +1757,38 @@ class Bloomin8LibraryPanel extends LitElement {
       </form>`;
   }
 
+  _movePreview(direction) {
+    const count = this._previewPhotos?.length;
+    if (this._photoBusy || this._savingTo || this._playlistChoices || !(count > 1)) return;
+    this._showPreviewAt((this._previewIndex + direction + count) % count);
+  }
+
+  _previewKeys(event) {
+    if (event.altKey || event.metaKey || event.ctrlKey || this._playlistChoices) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    this._movePreview(event.key === "ArrowLeft" ? -1 : 1);
+  }
+
+  _previewArrow(direction) {
+    const previous = direction === -1;
+    return html`<button type="button" class="button button-icon viewer-arrow"
+      aria-label=${previous ? 'Previous picture' : 'Next picture'} @click=${()=>this._movePreview(direction)}>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d=${previous ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}></path>
+      </svg>
+    </button>`;
+  }
+
   _renderPhotoPreview() {
     const preview = this._previewImage;
     return html`
-      <dialog class="photo-dialog photo-preview" aria-label="Photo preview"
-        @touchstart=${this._startPreviewSwipe} @touchend=${this._endPreviewSwipe}
-        @touchcancel=${() => { this._previewTouch = undefined; }}
+      <dialog class="photo-dialog photo-preview" aria-label="Photo preview" @keydown=${this._previewKeys}
         @close=${() => {
           this._photoBackdropStart = false;
-          this._previewTouch = undefined;
+          this._drag = undefined;
+          this._savingTo = undefined;
           this._previewPlaylist = undefined;
           this._previewPhotos = undefined;
           this._playlistChoices = undefined;
@@ -1532,7 +1806,9 @@ class Bloomin8LibraryPanel extends LitElement {
           <div class="section-header">
             <button type="button" class="button button-icon" aria-label="Close preview" ?disabled=${this._photoBusy}
               @click=${(event) => event.currentTarget.closest("dialog").close()}>×</button>
-            ${this._playlistChoices ? nothing : html`
+            ${this._playlistChoices || this._savingTo ? nothing : preview.collection && !preview.path ? html`
+              <button class="button" ?disabled=${this._busy || !this._galleries.length}
+                @click=${this._saveCollectionPhoto}>Save to Library</button>` : html`
               <div class="actions">
                 ${this._previewPlaylist ? nothing : html`
                   <button type="button" class="button button-primary button-icon" title="Send to canvas" aria-label="Send to canvas"
@@ -1562,11 +1838,29 @@ class Bloomin8LibraryPanel extends LitElement {
               </div>`}
           </div>`}
         ${preview.thumbnail ? html`
-          <img src=${preview.thumbnail} alt="Selected photo" @error=${() => {
-            if (this._previewImage !== preview) return;
-            if (preview.retried) this._previewImage = { ...preview, thumbnail: null };
-            else this._retryPreview(false);
-          }}>
+          <div class="viewer-stage"
+            @pointerdown=${this._beginDrag} @pointermove=${this._dragPhoto}
+            @pointerup=${this._finishDrag} @pointercancel=${this._cancelDrag}
+            @lostpointercapture=${this._cancelDrag}>
+            <div class="viewer-track">
+              ${this._neighbor(-1)}
+              <div class="viewer-photo">
+              <img draggable="false" src=${preview.thumbnail} alt="Selected photo" @error=${() => {
+                if (this._previewImage !== preview) return;
+                if (preview.collection) {
+                  preview.thumbnail = null;
+                  this.requestUpdate();
+                  return;
+                }
+                if (preview.retried) this._previewImage = { ...preview, thumbnail: null };
+                else this._retryPreview(false);
+              }}>
+              ${this._previewPhotos.length > 1 && !this._photoBusy && !this._playlistChoices
+                ? html`${this._previewArrow(-1)}${this._previewArrow(1)}` : nothing}
+              </div>
+              ${this._neighbor(1)}
+            </div>
+          </div>
         ` : preview.loading && !preview.manualRetry ? html`<p class="empty" role="status">Fetching photo…</p>` : html`
           <p class="empty">${preview.loading ? "Fetching photo…" : "Preview unavailable."}</p>
           ${this._deletingPreview ? nothing : html`
@@ -1576,7 +1870,19 @@ class Bloomin8LibraryPanel extends LitElement {
         ${this._deletingPreview ? html`
           <div class="photo-delete-progress" role="status">
             <span class="spinner button-spinner" aria-hidden="true"></span>Deleting…
-          </div>` : this._playlistChoices ? this._renderPhotoPlaylistPicker() : this._previewPlaylist ? html`
+          </div>` : this._playlistChoices ? this._renderPhotoPlaylistPicker() : this._savingTo ? html`
+          <div class="photo-preview-actions">
+            <select aria-label="Gallery" ?disabled=${this._busy} @change=${(event) => { this._savingTo = event.target.value; }}>
+              ${this._galleries.map(({ name, label }) => html`<option value=${name}>${label}</option>`)}
+            </select>
+            <button class="button" ?disabled=${this._busy} @click=${() => { this._savingTo = undefined; }}>Cancel</button>
+            <button class="button button-primary" ?disabled=${this._busy} @click=${this._saveCollectionPhoto}>Save</button>
+          </div>` : preview.collection ? html`
+          <div class="photo-preview-actions">
+            <span>Changes the photo for everyone following this collection.</span>
+            <button class="button button-primary" ?disabled=${this._busy}
+              @click=${(event) => this._controlCollection(event, "follow", preview.id)}>Play from here</button>
+          </div>` : this._previewPlaylist ? html`
           <div class="photo-preview-actions">
             <button type="button" class="button button-destructive remove-from-playlist" ?disabled=${this._busy}
               @click=${this._removePreviewFromPlaylist}>Remove photo from playlist</button>

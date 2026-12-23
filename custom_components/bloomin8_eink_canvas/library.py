@@ -21,6 +21,7 @@ from .const import DOMAIN, is_path_segment
 from .media_input import open_image
 
 _LOGGER = logging.getLogger(__name__)
+COLLECTION_GALLERY = "ha_collection_cache"
 PREVIEW_MEDIA_TYPE = "bloomin8-preview"
 _PAGE_SIZE = 100
 _PREVIEW_BATCH_SIZE = 3
@@ -46,6 +47,7 @@ class FrameLibrary:
         self._on_change = on_change
         self.galleries: dict[str, dict[str, dict[str, Any]]] = {}
         self._gallery_titles: dict[str, str] = {}
+        self.collection: dict[str, Any] = {}
         self.synced = False
         # A photo the frame shows but does not list, such as one sent from the BLOOMIN8 app.
         self.shown: dict[str, Any] | None = None
@@ -54,6 +56,7 @@ class FrameLibrary:
     async def async_load(self) -> None:
         if cached := await self._store.async_load():
             self.galleries = cached["galleries"]
+            self.collection = cached.get("collection", {})
             self.synced = cached["synced"]
             self._gallery_titles = cached.get("gallery_titles", {})
             self.shown = cached.get("shown")
@@ -181,8 +184,13 @@ class FrameLibrary:
             await self._async_save()
             return True
 
+    async def async_save_collection(self) -> None:
+        async with self._lock:
+            await self._async_save()
+
     async def _async_save(self) -> None:
         await self._store.async_save({
+            "collection": self.collection,
             "galleries": self.galleries, "synced": self.synced, "gallery_titles": self._gallery_titles,
             "shown": self.shown, "preview_wake_path": self._preview_wake_path,
         })
