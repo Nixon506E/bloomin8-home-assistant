@@ -179,7 +179,7 @@ class FrameLibraryTests(IsolatedAsyncioTestCase):
     async def test_gallery_display_name_keeps_paths_and_survives_restart(self):
         path = "/gallerys/default/photo.jpg"
         self.cache.galleries = {"default": {"photo.jpg": {"preview": "cached"}}, "Travel": {}}
-        self.assertEqual(self.cache.gallery_title("default"), "Default gallery")
+        self.assertEqual(self.cache.gallery_title("default"), "Default folder")
         self.assertTrue(await self.cache.async_rename_gallery("default", "Favorites"))
         self.assertEqual(self.cache.image(path), {"preview": "cached"})
         with self.assertRaises(HomeAssistantError) as raised:

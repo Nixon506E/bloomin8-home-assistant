@@ -63,7 +63,7 @@ class FrameLibrary:
             self._preview_wake_path = cached.get("preview_wake_path")
 
     def gallery_title(self, name: str) -> str:
-        return self._gallery_titles.get(name, "Default gallery" if name == "default" else name)
+        return self._gallery_titles.get(name, "Default folder" if name == "default" else name)
 
     def image(self, path: str) -> dict[str, Any]:
         return self._image_entry(path) or self._shown_entry(path) or {}

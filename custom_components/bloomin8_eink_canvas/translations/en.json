@@ -275,10 +275,10 @@
             "message": "This frame is unavailable. Select a configured frame."
         },
         "gallery_exists": {
-            "message": "A gallery already uses that name."
+            "message": "A folder already uses that name."
         },
         "gallery_missing": {
-            "message": "This gallery is no longer in the library."
+            "message": "This folder is no longer in the library."
         },
         "image_data": {
             "message": "Supply image data as base64 or a readable URL."
@@ -296,7 +296,7 @@
             "message": "The frame did not confirm every file in the batch."
         },
         "incomplete_gallery": {
-            "message": "The frame could not finish listing gallery {gallery}."
+            "message": "The frame could not finish listing folder {gallery}."
         },
         "invalid_frame_data": {
             "message": "The frame rejected the pre-dithered file."
@@ -320,7 +320,7 @@
             "message": "The frame's library is unavailable."
         },
         "list_galleries": {
-            "message": "Could not read the frame's galleries."
+            "message": "Could not read the frame's folders."
         },
         "list_logs": {
             "message": "The frame could not list its logs."
@@ -371,7 +371,7 @@
             "message": "Playlist is unavailable in the frame library cache"
         },
         "read_gallery": {
-            "message": "Could not read gallery {gallery}."
+            "message": "Could not read folder {gallery}."
         },
         "collection_unavailable": {
             "message": "This image collection or photo is unavailable. Open the collection again."
@@ -419,7 +419,7 @@
             "message": "Could not start the playlist"
         },
         "invalid_name": {
-            "message": "Use a single gallery name or filename without path separators."
+            "message": "Use a single folder name or filename without path separators."
         },
         "target_frame": {
             "message": "Select a loaded BLOOMIN8 frame."

@@ -1,7 +1,7 @@
 upload_image_url:
   name: Upload image
   description: >
-    Upload an image to a frame gallery and optionally display it. Select an image or enter a URL.
+    Upload an image to a folder on the frame and optionally display it. Select an image or enter a URL.
   target:
     entity:
       domain: media_player
@@ -34,8 +34,8 @@ upload_image_url:
         text:
           type: text
     gallery:
-      name: Gallery
-      description: Destination gallery on the device
+      name: Folder
+      description: Destination folder on the device
       required: false
       default: "default"
       example: "default"
@@ -86,8 +86,8 @@ upload_image_data:
         text:
           type: text
     gallery:
-      name: Gallery
-      description: Destination gallery on the device
+      name: Folder
+      description: Destination folder on the device
       required: false
       default: "default"
       selector:
@@ -132,8 +132,8 @@ upload_images_multi:
       selector:
         object: {}
     gallery:
-      name: Gallery
-      description: Destination gallery on the device
+      name: Folder
+      description: Destination folder on the device
       required: false
       default: "default"
       selector:
@@ -183,7 +183,7 @@ upload_dithered_image_data:
 
 delete_image:
   name: Delete Image
-  description: Delete a specific image from a gallery on the device.
+  description: Delete a specific image from a folder on the device.
   target:
     entity:
       domain: media_player
@@ -197,8 +197,8 @@ delete_image:
         text:
           type: text
     gallery:
-      name: Gallery
-      description: Gallery containing the image
+      name: Folder
+      description: Folder containing the image
       required: false
       default: "default"
       selector:

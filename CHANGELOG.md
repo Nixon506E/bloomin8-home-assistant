@@ -7,6 +7,9 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 ## [Unreleased]
 
+- Delete one photo at a time from its preview menu. Desktop previews place controls on each side of the photo to give it more height.
+- Add a photo to an existing or new playlist during upload. The Library saves each upload in the default folder.
+- Open **⋯ → Manage folders** to create, rename, or delete folders. The Library shows a folder filter only when the frame has multiple folders.
 - Battery optimizations show a green check or red cross alongside each result. The active playlist appears as **Current playlist**.
 - Closing a dialog keeps the Library in place. Page loads show a centered spinner, and the panel displays error messages from Home Assistant instead of `[object Object]`.
 - Use **+** in the Library to upload a photo, create a playlist, or link an image collection. Linking or removing a shortcut leaves playback unchanged. Open a collection’s menu to edit it in Home Assistant’s media browser.

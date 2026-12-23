@@ -194,9 +194,13 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
         )
 
     async def test_playlist_rows_show_up_to_seven_cached_previews_in_order(self):
-        self.coordinator.cached_playlists.return_value = [{"name": "Family"}, {"name": "Empty"}]
+        self.coordinator.cached_playlists.return_value = [{"name": "Family"}, {"name": "Morning"}, {"name": "Empty"}]
         paths = [f"/gallerys/travel/{i}.jpg" for i in range(9)]
-        self.coordinator.cached_playlist.side_effect = [{"list": [{"name": path, "duration": 60 if path == paths[-1] else 10800} for path in paths]}, None]
+        self.coordinator.cached_playlist.side_effect = [
+            {"list": [{"name": path, "duration": 60 if path == paths[-1] else 10800} for path in paths]},
+            {"type": "time", "list": []},
+            None,
+        ]
         self.library.image.side_effect = lambda path: {} if path == paths[0] else {"preview": path}
         player = Mock()
         player.get_browse_image_url.side_effect = lambda _type, key, **kwargs: f"/api/preview{key}"
@@ -206,8 +210,9 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
             )
         expected = [f"/api/preview{path}" for path in paths[1:8]]
         self.connection.send_result.assert_called_once_with(1, [
-            {"name": "Family", "shortest_duration": 60, "thumbnail": expected[0], "thumbnails": expected},
-            {"name": "Empty", "shortest_duration": None, "thumbnail": None, "thumbnails": []},
+            {"name": "Family", "type": "duration", "shortest_duration": 60, "thumbnail": expected[0], "thumbnails": expected},
+            {"name": "Morning", "type": "time", "shortest_duration": None, "thumbnail": None, "thumbnails": []},
+            {"name": "Empty", "type": None, "shortest_duration": None, "thumbnail": None, "thumbnails": []},
         ])
         self.assertEqual(self.library.image.call_count, 8)
         self.assertEqual(self.api.mock_calls, [])

@@ -477,7 +477,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
         coordinator.cached_playlists.return_value = [{"name": "Family"}]
         coordinator.cached_playlist.return_value = {"list": [{"name": photo}]}
         library = Mock(synced=False, galleries={})
-        library.gallery_title.return_value = "Default gallery"
+        library.gallery_title.return_value = "Default folder"
         library.image.return_value = {}
 
         async def load_index(**_kwargs):
@@ -504,7 +504,7 @@ class FrameControlTests(IsolatedAsyncioTestCase):
                 player.async_browse_media(),
                 player.async_browse_media(media_content_id="gallery:default"),
             )
-        self.assertEqual(root.children[0].title, "Default gallery")
+        self.assertEqual(root.children[0].title, "Default folder")
         self.assertEqual([item.media_content_id for item in gallery.children], [photo])
         self.assertIsNone(gallery.children[0].thumbnail)
         await asyncio.gather(*tasks)

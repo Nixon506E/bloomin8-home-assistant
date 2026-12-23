@@ -8,7 +8,7 @@ const NEXT_TRACK = 32;
 const SECONDS_PER_HOUR = 60 * 60;
 const DEFAULT_DURATION = 3 * SECONDS_PER_HOUR;
 const MAX_CROP_ZOOM = 4;
-const MANAGE_GALLERIES = "/manage";
+const CREATE_NEW = "/create";
 const stylesheet = new URL("./panel.css", import.meta.url);
 stylesheet.search = new URL(import.meta.url).search;
 document.fonts.add(new FontFace(
@@ -103,6 +103,7 @@ class Bloomin8LibraryPanel extends LitElement {
     _ripplePreview: { state: true },
     _rippleChoice: { state: true },
     _managedGallery: { state: true },
+    _newGallery: { state: true },
     _libraryImages: { state: true },
     _previewImage: { state: true },
     _playlistChoices: { state: true },
@@ -133,8 +134,6 @@ class Bloomin8LibraryPanel extends LitElement {
     _activePlaylist: { state: true },
     _singlePhoto: { state: true },
     _lastFrame: { state: true },
-    _deleting: { state: true },
-    _selectedImages: { state: true },
     _syncing: { state: true },
   };
 
@@ -146,7 +145,6 @@ class Bloomin8LibraryPanel extends LitElement {
     this._galleries = [];
     this._libraryImages = [];
     this._playlists = [];
-    this._selectedImages = new Set();
     this._pickerChanges = new Map();
     this._cropPointers = new Map();
   }
@@ -261,7 +259,6 @@ class Bloomin8LibraryPanel extends LitElement {
     this._managedGallery = undefined;
     this._previewImage = undefined;
     this._closeUpload();
-    this._cancelDeleteImages();
     this._closeDraft();
     if (this._frames.find((frame) => frame.id === id)?.library_synced === false) {
       await this._syncLibrary(true);
@@ -318,43 +315,66 @@ class Bloomin8LibraryPanel extends LitElement {
       this.renderRoot.querySelector(".library-dialog").close();
       this._section = undefined;
       this._playlist = undefined;
+      this._newGallery = undefined;
       this._error = "";
     }
   }
 
-  _cancelDeleteImages() {
-    this._deleting = false;
-    this._selectedImages = new Set();
-  }
-
   async _loadGalleries() {
     this._galleries = await this._call("galleries");
-    if (!this._galleries.some(({ name }) => name === this._gallery)) {
+    if (this._galleries.length < 2 || !this._galleries.some(({ name }) => name === this._gallery)) {
       this._gallery = undefined;
-      this._cancelDeleteImages();
     }
   }
 
-  _setGalleryFilter(event) {
-    const name = event.currentTarget.value;
-    if (name === MANAGE_GALLERIES) {
-      event.currentTarget.value = this._gallery ?? "";
-      this._managedGallery = this._gallery ?? this._galleries[0]?.name;
-      this._section = "manage-galleries";
+  _manageFolders(event) {
+    event.currentTarget.closest("details").open = false;
+    this._managedGallery = this._gallery ?? this._galleries[0]?.name;
+    this._newGallery = this._managedGallery ? undefined : "";
+    this._openSection("manage-galleries");
+  }
+
+  get _galleryNameError() {
+    const name = this._newGallery?.trim();
+    if (!name) return "";
+    if (name === "." || name === ".." || /[\/\\%?#\p{C}]/u.test(name)) return "Choose a valid folder name.";
+    if (!this._allowsPlaylistSpaces && (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || /[._-]$|__/.test(name))) {
+      return "Use letters and numbers separated by a hyphen, underscore or dot on this frame.";
+    }
+    const key = name.toLowerCase();
+    if (key === "ha_collection_cache") return "This name is reserved for image collections.";
+    if (this._galleries.some((g) => g.name.toLowerCase() === key || g.label?.toLowerCase() === key)) {
+      return "A folder with this name already exists.";
+    }
+    return "";
+  }
+
+  async _createGallery() {
+    const name = this._newGallery.trim();
+    await this._update("create_gallery", { name });
+    await this._loadGalleries();
+    if (!this._galleries.some((gallery) => gallery.name === name)) {
+      throw new Error("Could not find the new folder. Check the folder list before trying again.");
+    }
+    this._newGallery = undefined;
+    return name;
+  }
+
+  _saveGallery(event) {
+    event.preventDefault();
+    if (this._newGallery !== undefined) {
+      this._run(async () => {
+        this._managedGallery = await this._createGallery();
+        this._notice = "Folder created.";
+      }, event.submitter);
       return;
     }
-    this._gallery = name || undefined;
-    this._cancelDeleteImages();
-  }
-
-  _renameGallery(event) {
-    event.preventDefault();
     const label = new FormData(event.currentTarget).get("label").trim();
     if (!label) return;
     this._run(async () => {
       await this._update("rename_gallery", { name: this._managedGallery, label });
       await this._loadGalleries();
-      this._notice = "Gallery renamed.";
+      this._notice = "Folder renamed.";
     }, event.submitter);
   }
 
@@ -365,8 +385,9 @@ class Bloomin8LibraryPanel extends LitElement {
       await this._update("delete_gallery", { name });
       await this._loadGalleries();
       this._managedGallery = this._galleries[0]?.name;
+      if (!this._managedGallery) this._newGallery = "";
       await Promise.all([this._loadAllPhotos(), this._loadPlaylists()]);
-      this._notice = "Gallery deleted.";
+      this._notice = "Folder deleted.";
     }, event.currentTarget);
   }
 
@@ -376,9 +397,8 @@ class Bloomin8LibraryPanel extends LitElement {
     if (!file) return;
     this._error = "";
     const dithered = input.id === "dithered-file";
-    const gallery = this._gallery ?? (this._galleries.find(({ name }) => name === "default") ?? this._galleries[0])?.name ?? "default";
     this._uploadDraft = {
-      file, gallery, reading: true, framing: dithered ? "dithered" : "cover",
+      file, playlist: "", reading: true, framing: dithered ? "dithered" : "cover",
       crop: { x: 0.5, y: 0.5, zoom: 1 },
     };
     await this.updateComplete;
@@ -427,7 +447,7 @@ class Bloomin8LibraryPanel extends LitElement {
   }
 
   _closeUpload() {
-    if (this._uploadDraft) this._error = "";
+    if (!this._previewImage) this._error = "";
     if (this._uploadDraft?.url?.startsWith("blob:")) URL.revokeObjectURL(this._uploadDraft.url);
     this._uploadDraft = undefined;
     this._cropPointers.clear();
@@ -480,13 +500,13 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _upload(event) {
     const dialog = event.currentTarget.closest("dialog");
-    const { file, framing, gallery, crop } = this._uploadDraft;
+    const { file, framing, crop, playlist, newName, time } = this._uploadDraft;
     const data = new FormData();
     data.set("image", file);
-    if (framing !== "dithered") data.set("gallery", gallery);
     data.set("framing", framing);
     if (framing === "cover") data.set("crop", JSON.stringify([crop.x, crop.y, crop.zoom]));
     this._run(async () => {
+      if (framing !== "dithered") data.set("gallery", "default");
       const response = await this._hass.fetchWithAuth(
         `/api/${DOMAIN}/${encodeURIComponent(this._frameId)}/image`,
         { method: "POST", body: data }
@@ -499,32 +519,26 @@ class Bloomin8LibraryPanel extends LitElement {
       }
       const image = await response.json();
       this._libraryImages = [...this._libraryImages.filter(({ path }) => path !== image.path), image];
-      this._notice = "Image uploaded.";
-      const photos = this._filteredPhotos();
-      await this._previewPhoto(image, photos.includes(image) ? photos : [image]);
+      this._gallery = undefined;
+      let error;
+      try {
+        if (newName !== undefined) {
+          await this._update("save_playlist", {
+            original_name: null,
+            playlist: { name: newName, type: "duration", list: [{ name: image.path, duration: DEFAULT_DURATION }] },
+          });
+        } else if (playlist) {
+          await this._addPhotoToPlaylist(playlist, image.path, time);
+        }
+        this._notice = playlist ? `Photo added to ${newName ?? playlist}.` : "Photo uploaded.";
+      } catch (err) {
+        error = `Photo uploaded. Could not add it to the playlist. ${requestError(err)}`;
+      }
+      await this._previewPhoto(image, this._libraryImages);
       dialog.close();
-    }, event.currentTarget);
-  }
-
-  _selectImage(path, selected) {
-    const paths = new Set(this._selectedImages);
-    if (selected) paths.add(path);
-    else paths.delete(path);
-    this._selectedImages = paths;
-  }
-
-  _deleteImages(event) {
-    const paths = [...this._selectedImages];
-    const label = paths.length === 1 ? "this image file" : `${paths.length} image files`;
-    if (!paths.length || !window.confirm(`Delete ${label} from the frame? This also affects playlists that use the images.`)) return;
-    this._run(async () => {
-      const { deleted, failed } = await this._update("delete_images", { paths });
-      const removed = new Set(deleted);
-      this._libraryImages = this._libraryImages.filter(({ path }) => !removed.has(path));
-      this._selectedImages = new Set(failed);
-      this._deleting = Boolean(failed.length);
-      if (deleted.length) this._notice = deleted.length === 1 ? "Image deleted." : `${deleted.length} images deleted.`;
-      if (failed.length) this._error = `The frame could not delete ${failed.length} selected files.`;
+      if (error) this._error = error;
+      if (!this._galleries.some(({ name }) => name === "default")) await this._loadGalleries();
+      if (playlist && !error) await this._loadPlaylists();
     }, event.currentTarget);
   }
 
@@ -593,7 +607,7 @@ class Bloomin8LibraryPanel extends LitElement {
   async _loadAllPhotos() {
     const { images } = await this._call("galleries", { all_images: true });
     this._libraryImages = images;
-    if (!this._galleries.some(({ name }) => name === this._pickerFilter)) this._pickerFilter = "";
+    if (this._galleries.length < 2 || !this._galleries.some(({ name }) => name === this._pickerFilter)) this._pickerFilter = "";
   }
 
   _pickPhoto(image, checked) {
@@ -840,14 +854,18 @@ class Bloomin8LibraryPanel extends LitElement {
     (form?.querySelector("select:not(:disabled)") ?? form?.querySelector("button"))?.focus();
   }
 
+  _addPhotoToPlaylist(name, path, time) {
+    return this._update("add_photo_to_playlist", {
+      name, path, ...(time ? { time: time.length === 5 ? time + ":00" : time } : {}),
+    });
+  }
+
   _addPreviewToPlaylist(event) {
     event.preventDefault();
     const name = this._playlistTarget;
     const time = event.currentTarget.elements.time?.value;
     this._run(async () => {
-      const result = await this._update("add_photo_to_playlist", {
-        name, path: this._previewImage.path, ...(time ? { time: time.length === 5 ? time + ":00" : time } : {}),
-      });
+      const result = await this._addPhotoToPlaylist(name, this._previewImage.path, time);
       this._playlistChoices = undefined;
       this._notice = result.added ? `Photo added to ${name}.` : `Photo is already in ${name}.`;
       await this._loadPlaylists();
@@ -1177,7 +1195,7 @@ class Bloomin8LibraryPanel extends LitElement {
         <div role="status">
           <span class="spinner" aria-hidden="true"></span>
           <h1>${this._syncing === "initial" ? "Loading initial data" : "Refreshing library"}</h1>
-          <p>Syncing galleries, photo previews, and playlists…</p>
+          <p>Syncing folders, photo previews, and playlists…</p>
         </div>
       </main>` : html`
       ${this.narrow || this._frameId ? html`
@@ -1219,12 +1237,8 @@ class Bloomin8LibraryPanel extends LitElement {
                     event.currentTarget.closest("details").open = false;
                     this._refresh();
                   }}>Refresh library</button>
-                  ${this._gallery ? html`
-                    <button type="button" class="button button-ghost" ?disabled=${this._busy || this._deleting}
-                      @click=${(event) => {
-                        event.currentTarget.closest("details").open = false;
-                        this._deleting = true;
-                      }}>Delete photos…</button>` : nothing}
+                  <button type="button" class="button button-ghost" ?disabled=${this._busy}
+                    @click=${this._manageFolders}>Manage folders…</button>
                 </div>
               </details>
             </div>` : nothing}
@@ -1571,23 +1585,18 @@ class Bloomin8LibraryPanel extends LitElement {
         <div class="library-photos">
           <div class="library-section-header">
             <h3>Photos</h3>
-            ${this._deleting ? html`
-              <div class="actions">
-                <button type="button" class="button" ?disabled=${this._busy} @click=${this._cancelDeleteImages}>Cancel</button>
-                <button type="button" class="button button-destructive" ?disabled=${this._busy || !this._selectedImages.size}
-                  @click=${this._deleteImages}>Delete selected</button>
-              </div>` : html`
+            ${this._galleries.length > 1 ? html`
               <div class="gallery-filter">
-                <select aria-label="Gallery filter" ?disabled=${this._busy} @change=${this._setGalleryFilter}>
-                  <option value="" .selected=${!this._gallery}>All galleries</option>
+                <select aria-label="Folder filter" ?disabled=${this._busy}
+                  @change=${(event) => { this._gallery = event.target.value || undefined; }}>
+                  <option value="" .selected=${!this._gallery}>All folders</option>
                   ${this._galleries.map(({ name, label = name }) => html`
                     <option value=${name} .selected=${name === this._gallery}>${label}</option>`)}
-                  <option value=${MANAGE_GALLERIES}>Manage galleries…</option>
                 </select>
                 <span class="dropdown-chevron" aria-hidden="true"></span>
-              </div>`}
+              </div>` : nothing}
           </div>
-          ${this._busy && !this._libraryImages.length ? nothing : this._renderImages(photos, this._deleting ? "delete" : "gallery")}
+          ${this._busy && !this._libraryImages.length ? nothing : this._renderImages(photos, "gallery")}
         </div>
       </div>`;
   }
@@ -1824,26 +1833,53 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _renderGalleryManager() {
     const gallery = this._galleries.find(({ name }) => name === this._managedGallery);
+    const error = this._galleryNameError;
     return html`
       <section>
-        ${this._dialogHeading("Manage galleries")}
-        ${gallery ? html`
-          <label class="gallery-field">Gallery
-            <select ?disabled=${this._busy} @change=${(event) => { this._managedGallery = event.target.value; }}>
-              ${this._galleries.map(({ name, label = name }) => html`
-                <option value=${name} .selected=${name === gallery.name}>${label}</option>`)}
-            </select>
-          </label>
-          <form class="manage-gallery-form" @submit=${this._renameGallery}>
-            <label class="gallery-field">Name in Home Assistant
+        ${this._dialogHeading("Manage folders")}
+        <form class="manage-gallery-form" @submit=${this._saveGallery}>
+          ${this._newGallery !== undefined ? html`
+            <div class="form-field">
+              <label for="new-gallery">New folder name</label>
+              <div class="name-controls">
+                <input id="new-gallery" required .value=${this._newGallery} ?disabled=${this._busy}
+                  aria-invalid=${Boolean(error)} aria-describedby=${error ? "gallery-error" : nothing}
+                  @input=${(event) => { this._newGallery = event.target.value; }}>
+                ${gallery ? html`<button class="button button-icon" type="button" ?disabled=${this._busy}
+                  aria-label="Cancel new folder" @click=${() => { this._newGallery = undefined; this._error = ""; }}>×</button>` : nothing}
+              </div>
+              ${error ? html`<small class="message error" id="gallery-error" role="alert">${error}</small>` : nothing}
+            </div>
+            <div class="actions">
+              <button type="submit" class="button button-primary"
+                ?disabled=${this._busy || !this._newGallery.trim() || error}>Create folder</button>
+            </div>` : gallery ? html`
+            <label class="form-field">Folder
+              <select id="gallery-select" ?disabled=${this._busy} @change=${async (event) => {
+                this._error = "";
+                const name = event.target.value;
+                if (name !== CREATE_NEW) {
+                  this._managedGallery = name;
+                  return;
+                }
+                this._newGallery = "";
+                await this.updateComplete;
+                this.renderRoot.getElementById("new-gallery")?.focus();
+              }}>
+                ${this._galleries.map(({ name, label = name }) => html`
+                  <option value=${name} .selected=${name === gallery.name}>${label}</option>`)}
+                <option value=${CREATE_NEW}>+ Create folder…</option>
+              </select>
+            </label>
+            <label class="form-field">Name in Home Assistant
               <input name="label" .value=${gallery.label ?? gallery.name} required ?disabled=${this._busy}>
             </label>
             <div class="actions">
               <button type="button" class="button button-destructive" ?disabled=${this._busy}
-                @click=${this._deleteGallery}>Delete gallery</button>
+                @click=${this._deleteGallery}>Delete folder</button>
               <button type="submit" class="button button-primary" ?disabled=${this._busy}>Rename</button>
-            </div>
-          </form>` : html`<p class="empty">No galleries.</p>`}
+            </div>` : nothing}
+        </form>
       </section>`;
   }
 
@@ -1933,8 +1969,14 @@ class Bloomin8LibraryPanel extends LitElement {
             <button type="button" class="button button-icon" aria-label="Close preview" ?disabled=${this._photoBusy}
               @click=${(event) => event.currentTarget.closest("dialog").close()}>×</button>
             ${this._playlistChoices || this._savingTo || preview.artworkOnly ? nothing : preview.collection && !preview.path ? html`
-              <button class="button" ?disabled=${this._busy || !this._galleries.length}
-                @click=${this._saveCollectionPhoto}>Save to Library</button>` : html`
+              <button class="button save-to-library" title="Save to Library" aria-label="Save to Library"
+                ?disabled=${this._busy || !this._galleries.length} @click=${this._saveCollectionPhoto}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM9 9h6m-3-3v6"></path>
+                </svg>
+                <span>Save to Library</span>
+              </button>` : html`
               <div class="actions">
                 ${this._previewPlaylist ? nothing : html`
                   <button type="button" class="button button-primary button-icon" title="Send to canvas" aria-label="Send to canvas"
@@ -1964,28 +2006,28 @@ class Bloomin8LibraryPanel extends LitElement {
               </div>`}
           </div>`}
         ${preview.thumbnail ? html`
-          <div class="viewer-stage"
-            @pointerdown=${this._beginDrag} @pointermove=${this._dragPhoto}
-            @pointerup=${this._finishDrag} @pointercancel=${this._cancelDrag}
-            @lostpointercapture=${this._cancelDrag}>
-            <div class="viewer-track">
-              ${this._neighbor(-1)}
-              <div class="viewer-photo">
-              <img draggable="false" src=${preview.thumbnail} alt="Selected photo" @error=${() => {
-                if (this._previewImage !== preview) return;
-                if (preview.collection || preview.artworkOnly) {
-                  preview.thumbnail = null;
-                  this.requestUpdate();
-                  return;
-                }
-                if (preview.retried) this._previewImage = { ...preview, thumbnail: null };
-                else this._retryPreview(false);
-              }}>
-              ${this._previewPhotos.length > 1 && !this._photoBusy && !this._playlistChoices
-                ? html`${this._previewArrow(-1)}${this._previewArrow(1)}` : nothing}
+          <div class="viewer-stage">
+            <div class="viewer-viewport"
+              @pointerdown=${this._beginDrag} @pointermove=${this._dragPhoto}
+              @pointerup=${this._finishDrag} @pointercancel=${this._cancelDrag}
+              @lostpointercapture=${this._cancelDrag}>
+              <div class="viewer-track">
+                ${this._neighbor(-1)}
+                <img draggable="false" src=${preview.thumbnail} alt="Selected photo" @error=${() => {
+                  if (this._previewImage !== preview) return;
+                  if (preview.collection || preview.artworkOnly) {
+                    preview.thumbnail = null;
+                    this.requestUpdate();
+                    return;
+                  }
+                  if (preview.retried) this._previewImage = { ...preview, thumbnail: null };
+                  else this._retryPreview(false);
+                }}>
+                ${this._neighbor(1)}
               </div>
-              ${this._neighbor(1)}
             </div>
+            ${this._previewPhotos.length > 1 && !this._photoBusy && !this._playlistChoices && !this._savingTo
+              ? html`${this._previewArrow(-1)}${this._previewArrow(1)}` : nothing}
           </div>
         ` : preview.loading && !preview.manualRetry ? html`<p class="empty" role="status">Fetching photo…</p>` : html`
           <p class="empty">${preview.loading ? "Fetching photo…" : "Preview unavailable."}</p>
@@ -1998,7 +2040,7 @@ class Bloomin8LibraryPanel extends LitElement {
             <span class="spinner button-spinner" aria-hidden="true"></span>Deleting…
           </div>` : this._playlistChoices ? this._renderPhotoPlaylistPicker() : this._savingTo ? html`
           <div class="photo-preview-actions">
-            <select aria-label="Gallery" ?disabled=${this._busy} @change=${(event) => { this._savingTo = event.target.value; }}>
+            <select aria-label="Folder" ?disabled=${this._busy} @change=${(event) => { this._savingTo = event.target.value; }}>
               ${this._galleries.map(({ name, label }) => html`<option value=${name}>${label}</option>`)}
             </select>
             <button class="button" ?disabled=${this._busy} @click=${() => { this._savingTo = undefined; }}>Cancel</button>
@@ -2019,6 +2061,17 @@ class Bloomin8LibraryPanel extends LitElement {
       </dialog>`;
   }
 
+  _uploadPlaylistError(name) {
+    if (!name) return "";
+    if (!name.trim() || name.trim() !== name) return "Enter a name without leading or trailing spaces.";
+    if (!this._allowsPlaylistSpaces && /\s/u.test(name)) return "This frame does not support spaces in playlist names.";
+    if (name === "." || name === ".." || /[\/\\%?#\p{C}]/u.test(name)) return "Choose a valid playlist name.";
+    if (this._playlists.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+      return "A playlist already uses that name.";
+    }
+    return "";
+  }
+
   _renderUpload() {
     const draft = this._uploadDraft;
     const dithered = draft.framing === "dithered";
@@ -2027,7 +2080,9 @@ class Bloomin8LibraryPanel extends LitElement {
     };
     const landscape = screen.orientation === "landscape";
     const ratio = landscape ? screen.height / screen.width : screen.width / screen.height;
-    const galleries = this._galleries.length ? this._galleries : [{ name: draft.gallery }];
+    const creating = draft.newName !== undefined;
+    const nameError = this._uploadPlaylistError(draft.newName);
+    const scheduled = this._playlists.some(({ name, type }) => name === draft.playlist && type === "time");
     const fit = draft.framing === "cover" || (draft.framing === "default" &&
       (screen.fill_mode === "cover" || (screen.fill_mode === "auto" && (draft.aspect > 1) === landscape)))
       ? "cover" : "contain";
@@ -2042,20 +2097,42 @@ class Bloomin8LibraryPanel extends LitElement {
     return html`
       <dialog class="photo-dialog upload-preview" aria-labelledby="upload-title"
         @close=${this._closeUpload} @cancel=${(event) => { if (this._busy) event.preventDefault(); }}>
-        <h2 id="upload-title">${dithered ? "Show pre-dithered file" : "Add photo"}</h2>
-        ${dithered ? html`<p class="message">A pre-dithered file contains pixels already converted to your frame’s colors and resolution. The canvas displays it immediately and stores it separately from your galleries.</p>
+        <h2 id="upload-title">${dithered ? "Show pre-dithered file" : "Upload photo"}</h2>
+        ${dithered ? html`<p class="message">A pre-dithered file contains pixels already converted to your frame’s colors and resolution. The canvas displays it immediately and stores it separately from your folders.</p>
           <p><a href="https://bloomin8.readme.io/reference/post_image-dataupload" target="_blank" rel="noopener noreferrer">BLOOMIN8 file format reference</a></p>
           <input type="file" id="dithered-file" accept=".bin,.dat,.raw,.imgdata,application/octet-stream" hidden @change=${this._chooseUpload}>
           ${draft.file ? html`<p class="message">${draft.file.name}</p>` : nothing}` : html`
-          ${!this._gallery ? html`
-            <div class="upload-field">
-              <label for="upload-gallery">Gallery</label>
-              <select id="upload-gallery" ?disabled=${this._busy}
-                @change=${(event) => { this._uploadDraft = { ...draft, gallery: event.target.value }; }}>
-                ${galleries.map(({ name, label = name }) => html`
-                  <option value=${name} .selected=${name === draft.gallery}>${label}</option>`)}
+          ${creating ? html`
+            <div class="form-field">
+              <label for="upload-playlist-name">New playlist name</label>
+              <div class="name-controls">
+                <input id="upload-playlist-name" required .value=${draft.newName} ?disabled=${this._busy}
+                  aria-invalid=${Boolean(nameError)} aria-describedby=${nameError ? "playlist-error" : nothing}
+                  @input=${(event) => { this._uploadDraft = { ...draft, newName: event.target.value }; }}>
+                <button class="button button-icon" type="button" aria-label="Cancel new playlist" ?disabled=${this._busy}
+                  @click=${() => { this._uploadDraft = { ...draft, playlist: "", newName: undefined }; }}>×</button>
+              </div>
+              ${nameError ? html`<small class="message error" id="playlist-error" role="alert">${nameError}</small>` : nothing}
+            </div>` : html`
+            <label class="upload-field">Add to playlist
+              <select id="upload-playlist" ?disabled=${this._busy} @change=${async (event) => {
+                const playlist = event.target.value;
+                this._uploadDraft = { ...draft, playlist, time: "", newName: playlist === CREATE_NEW ? "" : undefined };
+                if (playlist === CREATE_NEW) {
+                  await this.updateComplete;
+                  this.renderRoot.getElementById("upload-playlist-name")?.focus();
+                }
+              }}>
+                <option value="" .selected=${!draft.playlist}>No playlist</option>
+                ${this._playlists.filter((item) => item.type && !item.unreadable).map(({ name }) => html`
+                  <option value=${name} .selected=${name === draft.playlist}>${name}</option>`)}
+                <option value=${CREATE_NEW}>+ Create playlist…</option>
               </select>
-            </div>` : nothing}
+            </label>`}
+          ${scheduled ? html`<label class="form-field">Time to show photo
+            <input type="time" required .value=${draft.time} ?disabled=${this._busy}
+              @input=${(event) => { this._uploadDraft = { ...draft, time: event.target.value }; }}>
+          </label>` : nothing}
           <label class="upload-field">
             Framing
             <select .value=${draft.framing} ?disabled=${this._busy}
@@ -2090,7 +2167,9 @@ class Bloomin8LibraryPanel extends LitElement {
           <button type="button" class="button" ?disabled=${this._busy} @click=${(event) => event.currentTarget.closest("dialog").close()}>Cancel</button>
           ${dithered && !draft.file ? html`
             <button type="button" class="button button-primary" @click=${() => this.renderRoot.getElementById("dithered-file").click()}>Choose file…</button>
-          ` : html`<button type="button" class="button button-primary" ?disabled=${this._busy || !draft.ready} @click=${this._upload}>${dithered ? "Show on canvas" : "Upload photo"}</button>`}
+          ` : html`<button type="button" class="button button-primary" ?disabled=${this._busy || !draft.ready
+              || (creating && (!draft.newName || nameError)) || (scheduled && !draft.time)}
+            @click=${this._upload}>${dithered ? "Show on canvas" : creating ? "Create and upload" : "Upload photo"}</button>`}
         </div>
       </dialog>`;
   }
@@ -2105,13 +2184,13 @@ class Bloomin8LibraryPanel extends LitElement {
         <div class="actions">
           ${this._pickerChanges.size ? html`
             <button type="button" class="button button-primary" ?disabled=${this._busy} @click=${this._applyPicker}>Add</button>
-          ` : html`
-            <select aria-label="Filter by gallery" ?disabled=${this._busy}
+          ` : this._galleries.length > 1 ? html`
+            <select aria-label="Filter by folder" ?disabled=${this._busy}
               @change=${(e) => { this._pickerFilter = e.target.value; }}>
-              <option value="" .selected=${!this._pickerFilter}>All galleries</option>
+              <option value="" .selected=${!this._pickerFilter}>All folders</option>
               ${this._galleries.map(({ name, label = name }) => html`
                 <option value=${name} .selected=${name === this._pickerFilter}>${label}</option>`)}
-            </select>`}
+            </select>` : nothing}
         </div>
       </div>
       ${this._renderImages(images, "picker")}`;
@@ -2140,21 +2219,18 @@ class Bloomin8LibraryPanel extends LitElement {
     return html`
       <div class="image-grid ${mode === "playlist" ? "playlist-grid" : ""} ${scheduled ? "schedule-list" : ""}">
         ${images.map((image, index) => {
-          const selected = mode === "delete" && this._selectedImages.has(image.path);
           const current = image.path && image.path === this._currentPhoto;
           const status = this._estimatedPhoto ? "Active photo" : "Now showing";
           return html`
-            <article class=${selected ? "image selected" : "image"}>
+            <article class="image">
               ${current ? this._photoStatus(status) : nothing}
-              ${mode === "delete" || picked ? html`
-                <label class="thumbnail selectable ${picked ? "photo-choice" : ""}">
+              ${picked ? html`
+                <label class="thumbnail selectable photo-choice">
                   ${this._thumbnail(image)}
                   <input type="checkbox" aria-label=${`Select photo ${index + 1}`}
-                    .checked=${picked ? picked.has(image.path) || this._pickerChanges.has(image.path) : selected}
-                    ?disabled=${this._busy || picked?.has(image.path)}
-                    @change=${(e) => picked
-                      ? this._pickPhoto(image, e.target.checked)
-                      : this._selectImage(image.path, e.target.checked)}>
+                    .checked=${picked.has(image.path) || this._pickerChanges.has(image.path)}
+                    ?disabled=${this._busy || picked.has(image.path)}
+                    @change=${(e) => this._pickPhoto(image, e.target.checked)}>
                 </label>` : image.path ? html`
                 <button type="button" class="button button-media thumbnail photo-preview-trigger" aria-label=${`Preview photo ${index + 1}`}
                   title=${current ? status : nothing} aria-description=${current ? status : nothing}

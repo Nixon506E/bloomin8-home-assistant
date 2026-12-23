@@ -285,7 +285,12 @@ async def _ws_playlists(
                         thumbnails.append(player.get_browse_image_url(PREVIEW_MEDIA_TYPE, preview, media_image_id=path))
                         if len(thumbnails) == 7:
                             break
-            playlists.append(summary | {"shortest_duration": shortest, "thumbnail": thumbnails[0] if thumbnails else None, "thumbnails": thumbnails})
+            playlists.append(summary | {
+                "type": details.get("type", "duration") if details else None,
+                "shortest_duration": shortest,
+                "thumbnail": thumbnails[0] if thumbnails else None,
+                "thumbnails": thumbnails,
+            })
         connection.send_result(msg["id"], playlists)
         return
 
@@ -630,7 +635,7 @@ class PanelImageUploadView(HomeAssistantView):
         try:
             gallery = _GALLERY(form.get("gallery"))
         except vol.Invalid as err:
-            raise web.HTTPBadRequest(text="Choose a gallery.") from err
+            raise web.HTTPBadRequest(text="Choose a folder.") from err
 
         if framing not in ("default", "original", FILL_MODE_COVER):
             raise web.HTTPBadRequest(text="Choose a framing option.")
