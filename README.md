@@ -117,7 +117,7 @@ Open **⋯ → Manage folders** to create a folder, change its name in Home Assi
 
 In the Library, select **+ → Link image collection**. Pick a collection or select **Create image collection** to open the Home Assistant helper setup. Select **Link to playlists** to save a shortcut for this frame without changing playback.
 
-Open the shortcut and select **Play** to show the current photo and follow changes. **Play from here** selects a photo for everyone following that collection. To edit the collection in Home Assistant, select **⋯ → Open in media browser**. **⋯ → Remove from playlists** removes only the shortcut.
+Open the shortcut and select **Play** to show the current photo and follow changes. **Play from here** selects a photo for everyone following that collection. To edit the collection in Home Assistant, select **⋯ → Open in media browser**. Use **Back** to return to the Library. **⋯ → Remove from playlists** removes only the shortcut.
 
 Home Assistant controls when the photo changes. Use an automation, or select **Previous** or **Next** in the media player or under **Showing collection**. To disconnect the frame, select **Stop following** or play a different photo or local playlist on the frame.
 

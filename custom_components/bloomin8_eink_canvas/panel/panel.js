@@ -1104,6 +1104,21 @@ class Bloomin8LibraryPanel extends LitElement {
     this._syncDialogHistory();
   }
 
+  _navigate(path) {
+    const { customPanel, history, location } = this._navigationWindow;
+    if (!this.isConnected || location.pathname !== this._navigationPath) return;
+    if (!customPanel?.navigate) throw new Error("Home Assistant navigation is unavailable.");
+    // Replace the temporary dialog entry so Back returns directly to the Library.
+    return customPanel.navigate(path, { replace: Boolean(history.state?.[DIALOG_HISTORY_KEY]) });
+  }
+
+  _navigateLink(event) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const link = event.currentTarget;
+    this._run(() => this._navigate(link.getAttribute("href")), link);
+  }
+
   _syncDialogHistory() {
     if (!this.isConnected || this._historyReturning) return;
     const { history, location } = this._navigationWindow;
@@ -1112,7 +1127,7 @@ class Bloomin8LibraryPanel extends LitElement {
     const marked = history.state?.[DIALOG_HISTORY_KEY];
     if (open && !marked) {
       // One history entry keeps Back inside the Library during frame management.
-      history.pushState({ ...history.state, [DIALOG_HISTORY_KEY]: true }, "");
+      history.pushState({ from: location.pathname, [DIALOG_HISTORY_KEY]: true }, "");
     } else if (!open && marked) {
       this._historyReturning = true;
       history.back();
@@ -1424,7 +1439,7 @@ class Bloomin8LibraryPanel extends LitElement {
       // The media browser encodes each folder as a media type and ID.
       const root = "media-source://collection_image";
       const folders = [`app,${root}`, `,${root}/${entryId}`].map(encodeURIComponent);
-      this._navigationWindow.location.assign(`/media-browser/browser/${folders.join("/")}`);
+      await this._navigate(`/media-browser/browser/${folders.join("/")}`);
     }, event.currentTarget);
   }
 
@@ -1463,7 +1478,7 @@ class Bloomin8LibraryPanel extends LitElement {
                   : html`<span class="library-chevron"></span>`}</span>
             </button>`)}
             <a class="button add-photos-tile create-collection"
-              href="/config/helpers/add?domain=collection_image" target="_top">
+              href="/config/helpers/add?domain=collection_image" @click=${this._navigateLink}>
               <span class="plus" aria-hidden="true"></span>
               Create image collection
               <small>in Home Assistant</small>
