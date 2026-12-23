@@ -1046,7 +1046,7 @@ class Bloomin8LibraryPanel extends LitElement {
         input.value = "";
         input.click();
       }}>
-        <span class="plus" aria-hidden="true"></span>Add file
+        <span class="plus" aria-hidden="true"></span>Add
       </button>`;
   }
 

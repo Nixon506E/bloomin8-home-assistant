@@ -7,6 +7,7 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 ## [Unreleased]
 
+- The Library toolbar now labels the photo upload button **Add**.
 - Use the **Add photos** tile in new and existing playlists. **Remove photos** appears when the playlist contains photos.
 - Open the current photo, playlist, or Image Collection from **Now playing**. The icon identifies the source. On wide screens, the Library shows playlist shortcuts beside it.
 - On 28.5-inch firmware 0.3.4 or later, Home Assistant checks the active photo after the frame’s scheduled change. If Wi-Fi is unavailable, Home Assistant tracks playback locally without waking the frame. Diagnostics include the last ten scheduled checks.
