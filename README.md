@@ -111,7 +111,7 @@ If a photo upload is interrupted, use **Refresh library** before uploading it ag
 
 The Library shows all photos together. You can add a photo to several playlists without copying it. If the frame has multiple folders, use **All folders** to filter the photos.
 
-Open **⋯ → Manage folders** to create a folder, change its name in Home Assistant, or delete it and its photos.
+Open **⋯ → Manage folders** to create a folder, change its name in Home Assistant, or review its photo count and previews. Deleting a folder permanently deletes its photos from the frame.
 
 ## Image Collections
 

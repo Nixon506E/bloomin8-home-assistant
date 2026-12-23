@@ -288,6 +288,11 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _backFromSection() {
     if (this._busy) return;
+    if (this._section === "delete-gallery") {
+      this._error = "";
+      this._section = "manage-galleries";
+      return;
+    }
     if (this._section === "collection" || this._section === "collections") {
       this._error = "";
       this._leaveCollection(this._collectionParent);
@@ -379,10 +384,10 @@ class Bloomin8LibraryPanel extends LitElement {
   }
 
   _deleteGallery(event) {
-    const { name, label = name } = this._galleries.find(({ name }) => name === this._managedGallery);
-    if (!window.confirm(`Delete “${label}” and all its image files?`)) return;
+    const name = this._managedGallery;
     this._run(async () => {
       await this._update("delete_gallery", { name });
+      this._section = "manage-galleries";
       await this._loadGalleries();
       this._managedGallery = this._galleries[0]?.name;
       if (!this._managedGallery) this._newGallery = "";
@@ -1526,15 +1531,15 @@ class Bloomin8LibraryPanel extends LitElement {
   _renderSection() {
     if (this._section === "collection" || this._section === "collections") return this._collectionPages();
     if (this._section === "battery") return this._renderBatteryOptions();
-    if (this._section === "manage-galleries") return this._renderGalleryManager();
+    if (this._section === "manage-galleries" || this._section === "delete-gallery") return this._renderGalleryManager();
     if (this._adding) return this._renderPicker();
     if (this._draft) return this._renderEditor();
     return this._playlist ? this._renderPlaylist() : this._renderPlaylists();
   }
 
-  _filteredPhotos() {
-    return this._gallery
-      ? this._libraryImages.filter(({ path }) => path.startsWith(`/gallerys/${this._gallery}/`))
+  _filteredPhotos(folder = this._gallery) {
+    return folder
+      ? this._libraryImages.filter(({ path }) => path.startsWith(`/gallerys/${folder}/`))
       : this._libraryImages;
   }
 
@@ -1848,6 +1853,28 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _renderGalleryManager() {
     const gallery = this._galleries.find(({ name }) => name === this._managedGallery);
+    const photos = gallery ? this._filteredPhotos(gallery.name) : [];
+    const count = photos.length === 1 ? "1 photo" : `${photos.length} photos`;
+    const previews = photos.filter((photo) => photo.thumbnail).slice(0, 5);
+    const thumbnails = previews.length ? html`
+      <div class="folder-thumbnails">
+        ${previews.map((photo) => html`<span class="thumbnail">${this._thumbnail(photo)}</span>`)}
+      </div>` : nothing;
+    if (this._section === "delete-gallery" && gallery) {
+      return html`
+        <section class="folder-confirm">
+          <h2 id="library-dialog-title" tabindex="-1">Delete “${gallery.label ?? gallery.name}”?</h2>
+          <p>${photos.length
+            ? html`This will permanently delete the folder and its <strong>${count}</strong> from the frame.`
+            : "This will permanently delete the empty folder from the frame."}</p>
+          ${thumbnails}
+          <div class="actions">
+            <button type="button" class="button" ?disabled=${this._busy} @click=${this._backFromSection}>Cancel</button>
+            <button type="button" class="button button-destructive" ?disabled=${this._busy}
+              @click=${this._deleteGallery}>Delete folder</button>
+          </div>
+        </section>`;
+    }
     const error = this._galleryNameError;
     return html`
       <section>
@@ -1869,7 +1896,8 @@ class Bloomin8LibraryPanel extends LitElement {
               <button type="submit" class="button button-primary"
                 ?disabled=${this._busy || !this._newGallery.trim() || error}>Create folder</button>
             </div>` : gallery ? html`
-            <label class="form-field">Folder
+            <label class="form-field">
+              <span class="folder-label">Folder <span class="folder-note" aria-live="polite">${count}</span></span>
               <select id="gallery-select" ?disabled=${this._busy} @change=${async (event) => {
                 this._error = "";
                 const name = event.target.value;
@@ -1886,12 +1914,13 @@ class Bloomin8LibraryPanel extends LitElement {
                 <option value=${CREATE_NEW}>+ Create folder…</option>
               </select>
             </label>
+            ${thumbnails}
             <label class="form-field">Name in Home Assistant
               <input name="label" .value=${gallery.label ?? gallery.name} required ?disabled=${this._busy}>
             </label>
             <div class="actions">
               <button type="button" class="button button-destructive" ?disabled=${this._busy}
-                @click=${this._deleteGallery}>Delete folder</button>
+                @click=${() => { this._error = ""; this._section = "delete-gallery"; }}>Delete folder…</button>
               <button type="submit" class="button button-primary" ?disabled=${this._busy}>Rename</button>
             </div>` : nothing}
         </form>

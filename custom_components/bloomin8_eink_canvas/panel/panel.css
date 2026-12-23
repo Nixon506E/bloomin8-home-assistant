@@ -637,6 +637,7 @@ fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 }
 
 .library-dialog[data-view="battery"],
+.library-dialog[data-view="delete-gallery"],
 .library-dialog[data-view="manage-galleries"] {
   inset: 0;
   width: min(400px, calc(100% - 24px));
@@ -675,6 +676,14 @@ fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .name-controls input { flex: 1; min-width: 0; }
 .name-controls .button { flex: none; }
 .manage-gallery-form .actions { justify-content: flex-end; margin-top: 12px; }
+.folder-label { display: flex; align-items: baseline; justify-content: space-between; }
+.folder-note { font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
+.folder-thumbnails { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.folder-thumbnails .thumbnail { aspect-ratio: 1; border-radius: var(--radius-md); }
+.manage-gallery-form .folder-thumbnails { margin-top: 10px; }
+.folder-confirm { display: grid; gap: 12px; }
+.folder-confirm strong { white-space: nowrap; }
+.folder-confirm .actions { justify-content: flex-end; }
 
 .battery-banner {
   display: flex;
