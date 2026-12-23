@@ -134,6 +134,7 @@ class Bloomin8LibraryPanel extends LitElement {
     super();
     this._frames = [];
     this._advancingFrames = [];
+    this._collectionSamples = new Map();
     this._galleries = [];
     this._libraryImages = [];
     this._playlists = [];
@@ -145,6 +146,7 @@ class Bloomin8LibraryPanel extends LitElement {
   set hass(hass) {
     const frame = this._frames.find(({ id }) => id === this._frameId);
     const watched = [frame?.battery_entity_id, frame?.idle_entity_id, this._following, this._collectionId];
+    watched.push(...(frame?.collection_shortcuts ?? []));
     if (this._section === "collections" && this._collections) watched.push(...this._collections);
     if (watched.some(
       (id) => id && this._hass?.states?.[id] !== hass.states?.[id]
@@ -241,6 +243,7 @@ class Bloomin8LibraryPanel extends LitElement {
     } catch {}
     this._section = undefined;
     this._collectionId = undefined;
+    this._collectionSamples.clear();
     this._updatePlayback();
     this._galleries = [];
     this._playlists = [];
@@ -281,23 +284,15 @@ class Bloomin8LibraryPanel extends LitElement {
   _backFromSection() {
     if (this._busy) return;
     if (this._section === "collection" || this._section === "collections") {
-      this._observer?.disconnect();
-      this._collectionPhotos = [];
       this._error = "";
-      if (this._section === "collection" && !this._fromBanner) {
-        this._section = "collections";
-      } else {
-        this._section = undefined;
-        this._collections = undefined;
-      }
-      this._collectionId = undefined;
+      this._leaveCollection(this._collectionParent);
       return;
     }
     if (this._section === "ripples") {
       this._closeRipplePreview();
       this._section = undefined;
       this._error = "";
-      this.updateComplete.then(() => this.renderRoot.querySelector(".library-actions summary")?.focus());
+      this.updateComplete.then(() => this.renderRoot.querySelector(".library-actions .library-menu summary")?.focus());
       return;
     }
     if (this._adding) {
@@ -1038,16 +1033,31 @@ class Bloomin8LibraryPanel extends LitElement {
     menu.open = false;
   }
 
-  _renderAddFile(inputId) {
+  _renderAddMenu() {
     return html`
-      <input id=${inputId} type="file" accept="image/*,.heic,.heif" hidden @change=${this._chooseUpload}>
-      <button type="button" class="button button-primary" ?disabled=${this._busy} @click=${() => {
-        const input = this.renderRoot.getElementById(inputId);
-        input.value = "";
-        input.click();
-      }}>
-        <span class="plus" aria-hidden="true"></span>Add
-      </button>`;
+      <input id="library-file" type="file" accept="image/*,.heic,.heif" hidden @change=${this._chooseUpload}>
+      <details class="overflow add-menu" @focusout=${this._closeMenuOnBlur} @keydown=${this._closeMenuOnEscape}>
+        <summary class="button button-ghost button-icon" aria-label="Add" title="Add">
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <div class="overflow-items">
+          <button class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
+            event.currentTarget.closest("details").open = false;
+            const input = this.renderRoot.getElementById("library-file");
+            input.value = "";
+            input.click();
+          }}>${this._sourceIcon("Photo")}Photo</button>
+          <button class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
+            event.currentTarget.closest("details").open = false;
+            this._openSection("playlist");
+            this._editPlaylist();
+          }}>${this._sourceIcon("Playlist")}Playlist</button>
+          <button class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
+            event.currentTarget.closest("details").open = false;
+            this._browseCollection();
+          }}>${this._sourceIcon("Image Collection")}Image Collection</button>
+        </div>
+      </details>`;
   }
 
   updated(changed) {
@@ -1169,16 +1179,12 @@ class Bloomin8LibraryPanel extends LitElement {
           ${this._frameId ? html`
             ${this._renderFrameMenu()}
             <div class="actions library-actions">
-              ${this._renderAddFile("library-file")}
-              <details class="overflow" @focusout=${this._closeMenuOnBlur} @keydown=${this._closeMenuOnEscape}>
+              ${this._renderAddMenu()}
+              <details class="overflow library-menu" @focusout=${this._closeMenuOnBlur} @keydown=${this._closeMenuOnEscape}>
                 <summary class="button button-icon" aria-label="Library actions" title="Library actions">
                   <span class="more-icon" aria-hidden="true"></span>
                 </summary>
                 <div class="overflow-items">
-                  <button type="button" class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
-                    event.currentTarget.closest("details").open = false;
-                    this._browseCollection();
-                  }}>Follow image collection…</button>
                   <button type="button" class="button button-ghost" ?disabled=${this._busy} @click=${(event) => {
                     event.currentTarget.closest("details").open = false;
                     this._openSection("battery");
@@ -1248,6 +1254,17 @@ class Bloomin8LibraryPanel extends LitElement {
     return url ? html`<img src=${url} alt="">` : html`<div class="missing-cover">No preview</div>`;
   }
 
+  _sourceIcon(type) {
+    return html`
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        ${type === "Image Collection" ? svg`<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"></path>`
+          : type === "Playlist" ? svg`<path d="M3 5h17M3 11h9M3 17h7M16 11l6 4.5-6 4.5z"></path>`
+          : svg`<rect x="3" y="3" width="18" height="18" rx="3"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle><path d="m21 15-5-5L5 21"></path>`}
+      </svg>`;
+  }
+
   _nowPlaying(photos) {
     const id = this._following;
     const playlist = this._activePlaylist;
@@ -1259,7 +1276,7 @@ class Bloomin8LibraryPanel extends LitElement {
     const type = id ? "Image Collection" : playlist ? "Playlist" : "Photo";
     const name = id ? this._collectionName(id) : playlist;
     const open = (event) => {
-      if (id) return this._browseCollection(id, true);
+      if (id) return this._browseCollection(id);
       if (playlist) return this._openPlaylist(playlist, event.currentTarget);
       return this._previewPhoto(photo, photos.includes(photo) ? photos : [photo]);
     };
@@ -1271,13 +1288,7 @@ class Bloomin8LibraryPanel extends LitElement {
           <span>
             <small><i></i>Now playing</small>
             <strong>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                ${id ? svg`<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"></path>`
-                  : playlist ? svg`<path d="M3 5h17M3 11h9M3 17h7M16 11l6 4.5-6 4.5z"></path>`
-                  : svg`<rect x="3" y="3" width="18" height="18" rx="3"></rect>
-                    <circle cx="8.5" cy="8.5" r="1.5"></circle><path d="m21 15-5-5L5 21"></path>`}
-              </svg>
+              ${this._sourceIcon(type)}
               <span>${name || type}</span>
             </strong>
           </span>
@@ -1286,10 +1297,36 @@ class Bloomin8LibraryPanel extends LitElement {
       </button>`;
   }
 
-  _browseCollection(id, manage = false) {
+  get _pinnedCollections() {
+    return this._frames.find((frame) => frame.id === this._frameId)?.collection_shortcuts ?? [];
+  }
+
+  _changeShortcut(event, add) {
+    if (!add && !window.confirm("Remove this shortcut from Playlists? The Image Collection will stay in Home Assistant.")) return;
+    const frame = this._frames.find((item) => item.id === this._frameId);
+    this._run(async () => {
+      const id = this._collectionId;
+      frame.collection_shortcuts = await this._collectionAction(add ? "pin" : "unpin", { entity_id: id });
+      if (add) this._collectionSamples.set(id, this._collectionPhotos.slice(0, 7));
+      else this._collectionSamples.delete(id);
+      this._leaveCollection();
+      this._notice = add ? "Added to playlists." : "Shortcut removed.";
+    }, event.currentTarget);
+  }
+
+  _leaveCollection(parent) {
+    this._observer?.disconnect();
+    this._collectionPhotos = [];
+    if (parent !== "collections") this._collections = undefined;
+    this._collectionId = undefined;
+    this._section = parent;
+    this._collectionParent = undefined;
+  }
+
+  _browseCollection(id) {
     this._collectionId = id;
     this._collectionPhotos = [];
-    this._fromBanner = manage;
+    this._collectionParent = this._section;
     this._section = id ? "collection" : "collections";
     this._run(async () => {
       if (!id) {
@@ -1298,6 +1335,7 @@ class Bloomin8LibraryPanel extends LitElement {
       }
       const photos = await this._collectionAction("browse", { entity_id: id });
       this._collectionPhotos = photos.map((photo) => ({ ...photo, collection: id }));
+      if (this._pinnedCollections.includes(id)) this._collectionSamples.set(id, this._collectionPhotos.slice(0, 7));
       await this.updateComplete;
       this._observer = new IntersectionObserver((entries, observer) => {
         for (const { target, isIntersecting } of entries) {
@@ -1335,11 +1373,7 @@ class Bloomin8LibraryPanel extends LitElement {
         this._following = follow ? this._collectionId : undefined;
         const frame = this._frames.find((item) => item.id === this._frameId);
         frame.image_collection = this._following;
-        this._observer?.disconnect();
-        this._collectionPhotos = [];
-        this._collections = undefined;
-        this._collectionId = undefined;
-        this._section = undefined;
+        this._leaveCollection();
       }
     }, button);
   }
@@ -1364,18 +1398,28 @@ class Bloomin8LibraryPanel extends LitElement {
     const id = this._collectionId;
     const listing = !id;
     const active = id && id === this._following;
-    const close = listing || this._fromBanner;
+    const pinned = this._pinnedCollections.includes(id);
+    const close = !this._collectionParent;
     const current = this._hass.states?.[id]?.attributes.current_media_id;
     return html`<div class="collection-page">
       <div class="collection-top">
         <button class="button button-icon button-ghost" aria-label=${close ? "Close" : "Back"}
           ?disabled=${this._busy} @click=${this._backFromSection}>${close ? "×" : "←"}</button>
-        <h2 id="library-dialog-title" tabindex="-1">${listing ? "Follow image collection" : this._collectionName(id)}</h2>
+        <h2 id="library-dialog-title" tabindex="-1">${listing ? "Add Image Collection" : this._collectionName(id)}</h2>
         ${listing ? html`<a class="button button-icon button-ghost create-collection"
           aria-label="Create image collection" title="Create image collection"
           href="/config/helpers/add?domain=collection_image" target="_top">
           <span class="plus" aria-hidden="true"></span>
-        </a>` : nothing}
+        </a>` : pinned ? html`
+          <details class="overflow collection-menu" @focusout=${this._closeMenuOnBlur} @keydown=${this._closeMenuOnEscape}>
+            <summary class="button button-icon button-ghost" aria-label="Collection actions">
+              <span class="more-icon" aria-hidden="true"></span>
+            </summary>
+            <div class="overflow-items">
+              <button class="button button-ghost" ?disabled=${this._busy}
+                @click=${(event) => this._changeShortcut(event, false)}>Remove from playlists…</button>
+            </div>
+          </details>` : nothing}
       </div>
       ${listing ? html`
         <div class="collection-scroll">
@@ -1384,7 +1428,8 @@ class Bloomin8LibraryPanel extends LitElement {
               @click=${() => this._browseCollection(entity)}>
               ${this._collectionCover(entity)}
               <span>${this._collectionName(entity)}${this._following === entity ? html`<i aria-label="Following"></i>` : nothing}
-                <span class="library-chevron"></span></span>
+                ${this._pinnedCollections.includes(entity) ? html`<small class="added-mark">Added</small>`
+                  : html`<span class="library-chevron"></span>`}</span>
             </button>`)}
           </div>` : this._busy || this._error ? nothing : html`<p class="no-collections">No image collections yet.</p>`}
         </div>
@@ -1402,7 +1447,11 @@ class Bloomin8LibraryPanel extends LitElement {
           ${!this._collectionPhotos.length && !this._busy && !this._error ? html`<p class="empty">No photos available.</p>` : nothing}
         </div>
         <div class="collection-foot">
-          ${active ? html`<span class="playlist-active">Following</span>
+          ${!pinned && this._collectionParent === "collections" ? html`
+            <span>Add a shortcut for ${this._frames.find((frame) => frame.id === this._frameId)?.name}.</span>
+            <button class="button button-primary" ?disabled=${this._busy}
+              @click=${(event) => this._changeShortcut(event, true)}>Add to playlists</button>
+          ` : active ? html`<span class="playlist-active">Following</span>
             <div class="collection-controls">
               ${["previous", "next"].map((action) => {
                 const label = action === "previous" ? "Previous photo" : "Next photo";
@@ -1414,9 +1463,9 @@ class Bloomin8LibraryPanel extends LitElement {
             </div>
             <button class="button" ?disabled=${this._busy}
               @click=${(event) => this._controlCollection(event, "stop")}>Stop following</button>` :
-          html`<span>${this._frames.find((frame) => frame.id === this._frameId)?.name} will show the current photo and follow changes.</span>
+          html`<span>Show the current photo and follow changes.</span>
             <button class="button button-primary" ?disabled=${this._busy || !current}
-              @click=${(event) => this._controlCollection(event, "follow")}>Follow</button>`}
+              @click=${(event) => this._controlCollection(event, "follow")}><span class="play-icon" aria-hidden="true"></span>Play</button>`}
         </div>
       `}
     </div>`;
@@ -1437,9 +1486,33 @@ class Bloomin8LibraryPanel extends LitElement {
       : this._libraryImages;
   }
 
+  _playlistEntries() {
+    const collections = this._pinnedCollections.map((collection) => {
+      const thumbnail = this._hass.states?.[collection]?.attributes.entity_picture;
+      // Reuse previews from the collection viewer. Listing shortcuts must not fetch whole collections.
+      const samples = this._collectionSamples.get(collection)?.map((photo) => photo.thumbnail).filter(Boolean);
+      return {
+        collection, name: this._collectionName(collection), thumbnail,
+        thumbnails: samples?.length ? samples : thumbnail ? [thumbnail] : [],
+      };
+    });
+    return [...collections, ...this._playlists];
+  }
+
+  _entryLabel(playlist) {
+    const type = playlist.collection ? "Image Collection" : "Playlist";
+    return `${type} ${playlist.name}${this._isPlaying(playlist) ? ", active" : ""}`;
+  }
+
+  _openPlaylistEntry(playlist, button) {
+    if (playlist.collection) this._browseCollection(playlist.collection);
+    else this._openPlaylist(playlist.name, button);
+  }
+
   _renderLibrary() {
     const photos = this._filteredPhotos();
-    const shortcuts = this._playlists.filter(({ name }) => name !== this._activePlaylist);
+    const entries = this._playlistEntries();
+    const shortcuts = entries.filter((entry) => !this._isPlaying(entry));
     const viewAll = () => this._openSection("playlists");
     return html`
       ${this._canShortenIdle || this._shortPlaylists.length ? html`
@@ -1462,24 +1535,20 @@ class Bloomin8LibraryPanel extends LitElement {
             <div class="playlist-covers">
               ${shortcuts.map((playlist) => html`
                 <button type="button" class="button button-media playlist-cover" ?disabled=${this._busy}
-                  @click=${(event) => this._openPlaylist(playlist.name, event.currentTarget)}>
+                  aria-label=${this._entryLabel(playlist)}
+                  @click=${(event) => this._openPlaylistEntry(playlist, event.currentTarget)}>
                   <span class="thumbnail">
                     <span class="playlist-placeholder" aria-hidden="true">♫</span>
                     ${this._thumbnail(playlist)}
                   </span>
-                  <span class="playlist-label">${playlist.name}</span>
+                  <span class="playlist-label">
+                    ${this._sourceIcon(playlist.collection ? "Image Collection" : "Playlist")}<span>${playlist.name}</span>
+                  </span>
                 </button>`)}
-            </div>` : this._busy ? nothing : html`<p class="empty">${this._playlists.length ? "No other playlists." : "No playlists on this frame."}</p>`}
+            </div>` : this._busy ? nothing : html`<p class="empty">${entries.length ? "No other playlists." : "No playlists on this frame."}</p>`}
           <button class="button button-ghost all-playlists" aria-label="View all playlists" aria-haspopup="dialog"
             ?disabled=${this._busy} @click=${viewAll}>
             View all<span class="library-chevron" aria-hidden="true"></span>
-          </button>
-          <button class="button button-icon new-playlist" aria-label="New playlist" title="New playlist" ?disabled=${this._busy}
-            @click=${() => {
-              this._openSection("playlist");
-              this._editPlaylist();
-            }}>
-            <span class="plus" aria-hidden="true"></span>
           </button>
         </div>
         <div class="library-photos">
@@ -2072,27 +2141,32 @@ class Bloomin8LibraryPanel extends LitElement {
       </div>`;
   }
 
-  _playlistBadge(name) {
-    return name === this._activePlaylist
-      ? html`<span class="playback-badge" title="Last reported by the frame">Active</span>`
-      : nothing;
+  _isPlaying({ collection, name }) {
+    return collection ? collection === this._following : name === this._activePlaylist;
   }
 
   _renderPlaylists() {
+    const entries = this._playlistEntries();
     return html`
       <section>
         <div class="section-header">
           ${this._dialogHeading("Playlists")}
           <button type="button" class="button button-primary" ?disabled=${this._busy} @click=${() => this._editPlaylist()}>New playlist</button>
         </div>
-        ${this._playlists.length ? html`
+        ${entries.length ? html`
           <div class="collections">
-            ${this._playlists.map(({ name, thumbnails = [] }) => html`
-              <button type="button" class="button playlist-row" ?disabled=${this._busy} @click=${(event) => this._openPlaylist(name, event.currentTarget)}>
+            ${entries.map((playlist) => html`
+              <button type="button" class="button playlist-row" ?disabled=${this._busy}
+                aria-label=${this._entryLabel(playlist)}
+                @click=${(event) => this._openPlaylistEntry(playlist, event.currentTarget)}>
                 <span class="playlist-row-content">
-                  <span>${name} ${this._playlistBadge(name)}</span>
-                  ${thumbnails.length ? html`<span class="playlist-samples">
-                    ${thumbnails.map((url) => html`<img src=${url} alt="" loading="lazy">`)}
+                  <span class="playlist-row-name">
+                    ${this._sourceIcon(playlist.collection ? "Image Collection" : "Playlist")}
+                    <span>${playlist.name}</span>
+                    ${this._isPlaying(playlist) ? html`<span class="playback-badge">Active</span>` : nothing}
+                  </span>
+                  ${playlist.thumbnails?.length ? html`<span class="playlist-samples">
+                    ${playlist.thumbnails.map((url) => html`<img src=${url} alt="" loading="lazy">`)}
                   </span>` : nothing}
                 </span>
                 <span class="library-chevron" aria-hidden="true"></span>

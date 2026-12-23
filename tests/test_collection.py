@@ -74,6 +74,46 @@ class CollectionTests(IsolatedAsyncioTestCase):
         await unwrap(panel._ws_collections)(self.hass, self.connection, msg)
         return self.connection.send_result.call_args.args[1]
 
+    async def test_frame_shortcuts_survive_restart_and_entity_rename(self):
+        self.assertEqual(await self.command("pin", entity_id=ENTITY), [ENTITY])
+        self.assertEqual(await self.command("pin", entity_id=ENTITY), [ENTITY])
+        self.store.async_save.assert_awaited_once()
+        self.assertIsNone(self.follower.entity_id)
+        self.assertFalse(self.api.mock_calls)
+        self.browse.assert_not_awaited()
+        self.get_image.assert_not_awaited()
+        self.listen.assert_not_called()
+
+        saved = self.store.async_save.call_args.args[0]
+        self.assertEqual(saved["collection"]["shortcuts"], ["family"])
+        restored = library.FrameLibrary(self.hass, self.api, "frame")
+        self.store.async_load = AsyncMock(return_value=saved)
+        await restored.async_load()
+        follower = collection.CollectionFollower(self.hass, self.entry, restored)
+        self.registry.async_get_entity_id.return_value = "image.renamed"
+        self.assertEqual(follower.shortcuts(), ["image.renamed"])
+        self.registry.async_get_entity_id.assert_called_with("image", "collection_image", "family")
+        self.registry.async_get_entity_id.return_value = None
+        self.assertEqual(follower.shortcuts(), [])
+
+    async def test_remove_shortcut_does_not_stop_playback(self):
+        await self.command("pin", entity_id=ENTITY)
+        await self.command("follow", entity_id=ENTITY)
+        self.api.reset_mock()
+        self.assertEqual(await self.command("unpin", entity_id=ENTITY), [])
+        self.assertEqual(self.follower.entity_id, ENTITY)
+        self.assertEqual(self.lib.collection["entity"], ENTITY)
+        self.assertFalse(self.api.mock_calls)
+
+    async def test_shortcut_requires_collection_and_successful_save(self):
+        self.store.async_save.side_effect = OSError
+        with self.assertRaises(HomeAssistantError):
+            await self.command("pin", entity_id=ENTITY)
+        self.assertEqual(self.follower.shortcuts(), [])
+        self.registry.async_get.return_value = None
+        with self.assertRaises(HomeAssistantError):
+            await self.command("pin", entity_id="image.other")
+
     async def test_picker_only_browses_home_assistant_media(self):
         self.assertEqual(await self.command("list"), [ENTITY])
         items = await self.command("browse", entity_id=ENTITY)

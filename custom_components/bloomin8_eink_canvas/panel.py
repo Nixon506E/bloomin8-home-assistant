@@ -194,6 +194,7 @@ def _ws_frames(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
                 "battery": (runtime.coordinator.data or {}).get("battery"),
                 "playlist_name_spaces": supports_playlist_fixes(runtime.coordinator.data),
                 "image_collection": runtime.follower.entity_id if runtime.follower else None,
+                "collection_shortcuts": runtime.follower.shortcuts() if runtime.follower else [],
                 "library_synced": _library(runtime).synced and runtime.coordinator.playlists_cached,
                 "screen": {
                     "width": width,
@@ -461,7 +462,7 @@ async def _ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     **_ENTRY,
     vol.Required("action"): vol.Any(
         {vol.Required("operation"): vol.In(("list", "previous", "next", "stop"))},
-        {vol.Required("operation"): "browse", vol.Required("entity_id"): str},
+        {vol.Required("operation"): vol.In(("browse", "pin", "unpin")), vol.Required("entity_id"): str},
         {vol.Required("operation"): "follow", vol.Required("entity_id"): str, vol.Optional("item"): str},
         {vol.Required("operation"): "preview", vol.Required("entity_id"): str, vol.Required("item"): str},
         {vol.Required("operation"): "save", vol.Required("entity_id"): str, vol.Required("item"): str,
@@ -480,6 +481,8 @@ async def _ws_collections(hass: HomeAssistant, connection: websocket_api.ActiveC
         match action["operation"]:
             case "list":
                 result = follower.collections()
+            case "pin" | "unpin":
+                result = await follower.set_shortcut(entity_id, add=action["operation"] == "pin")
             case "browse":
                 result = await follower.browse(entity_id)
             case "preview":

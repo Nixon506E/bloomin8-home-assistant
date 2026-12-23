@@ -156,6 +156,7 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
                         "battery_entity_id": "sensor.living_room_battery", "battery": 64,
                         "playlist_name_spaces": False,
                         "image_collection": None,
+                        "collection_shortcuts": [],
                         "library_synced": galleries_synced and playlists_cached,
                         "screen": {
                             "width": 480, "height": 800,

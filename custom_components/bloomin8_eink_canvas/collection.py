@@ -121,6 +121,32 @@ class CollectionFollower:
             and self.hass.states.get(entity_id)
         ]
 
+    def shortcuts(self) -> list[str]:
+        registry = er.async_get(self.hass)
+        return [
+            entity_id for entry_id in self.library.collection.get("shortcuts", [])
+            if (entity_id := registry.async_get_entity_id("image", COLLECTION, entry_id))
+        ]
+
+    async def set_shortcut(self, entity_id: str, *, add: bool) -> list[str]:
+        # Keep the config entry ID so the shortcut survives an entity rename.
+        entry_id = self._entry_id(entity_id)
+        async with self._lock:
+            previous = self.library.collection.get("shortcuts", [])
+            if add != (entry_id in previous):
+                updated = list(previous)
+                if add:
+                    updated.insert(0, entry_id)
+                else:
+                    updated.remove(entry_id)
+                self.library.collection["shortcuts"] = updated
+                try:
+                    await self.library.async_save_collection()
+                except BaseException:
+                    self.library.collection["shortcuts"] = previous
+                    raise
+            return self.shortcuts()
+
     async def browse(self, entity_id: str) -> list[dict[str, Any]]:
         entry_id = self._entry_id(entity_id)
         # Older Core versions only expose the configured source folders.
