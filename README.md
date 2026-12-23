@@ -8,7 +8,7 @@ This integration uses Bluetooth to discover, set up and wake up your frame. To c
 
 **Known limitation:** playlists created in the app are not accessible via the integration.
 
-<table><tr><td><img src="docs/library-desktop.png" alt="Desktop BLOOMIN8 Library with photos on the left and playlists on the right"></td></tr></table>
+<table><tr><td><img src="docs/library-desktop.png" alt="Desktop BLOOMIN8 Library with Now playing and Playlists above the photos"></td></tr></table>
 
 ## Upstream progress
 
@@ -111,11 +111,13 @@ If a photo upload is interrupted, use **Refresh library** before uploading it ag
 
 Open the Library menu and choose **Follow image collection**. Pick a collection or use **+** to create one in Home Assistant. **Follow** shows the current photo. **Play from here** selects a photo for everyone following that collection.
 
-Home Assistant controls when the photo changes. Use an automation, or select **Previous** or **Next** in the media player or under **Manage**. To disconnect the frame, select **Stop following** or play a different photo or local playlist on the frame.
+Home Assistant controls when the photo changes. Use an automation, or select **Previous** or **Next** in the media player or under **Now playing**. To disconnect the frame, select **Stop following** or play a different photo or local playlist on the frame.
 
 The frame caches up to 50 photos across collections. It reuses a photo by its media ID and gets a fresh snapshot for cameras. **Save to Library** keeps a permanent copy that you can add to local playlists.
 
 ## Local playlists
+
+Select **Now playing** in the Library to open the active playlist or Image Collection. On mobile, tap **Playlists ›** to see all playlists or create one.
 
 In the fixed-duration playlist editor, hold and drag a photo to reorder it. On 28.5-inch frames running 0.3.4 or later, playlist and gallery names can contain spaces, **Play from this photo** jumps directly to a photo, and **Next photo** follows the saved order after an edit.
 

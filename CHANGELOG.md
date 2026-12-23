@@ -7,6 +7,7 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 ## [Unreleased]
 
+- Open the active playlist or Image Collection from **Now playing**. On wide screens, the Library shows playlist shortcuts beside it.
 - On 28.5-inch firmware 0.3.4 or later, Home Assistant checks the active photo after the frame’s scheduled change. If Wi-Fi is unavailable, Home Assistant tracks playback locally without waking the frame. Diagnostics include the last ten scheduled checks.
 - Adding a photo to a different gallery now opens its preview even when a gallery filter is active.
 - Upload and delete actions require an administrator and a frame target. Direct file paths and URLs use Home Assistant’s allowlists. Wi-Fi setup identifies the Bluetooth recipient, and the integration verifies the frame before accepting a changed IP address.
@@ -16,7 +17,7 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 
 - Follow a Home Assistant Image Collection from the Library. Use Previous and Next in the media player to change the collection for all followers.
 - Save collection photos to a gallery. The frame keeps up to 50 temporary photos for reuse.
-- Swipe between photos in the viewer or use the arrows on desktop. On mobile, use **View all** to see every playlist.
+- Swipe between photos in the viewer or use the arrows on desktop. On mobile, tap **Playlists ›** to see every playlist.
 
 ### Photo color profiles
 - Uploads and previews convert photos with a compatible embedded ICC profile to sRGB.

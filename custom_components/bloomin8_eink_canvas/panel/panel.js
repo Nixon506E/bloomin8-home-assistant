@@ -1245,19 +1245,20 @@ class Bloomin8LibraryPanel extends LitElement {
     return url ? html`<img src=${url} alt="">` : html`<div class="missing-cover">No preview</div>`;
   }
 
-  _collectionBanner() {
+  _nowPlaying() {
     const id = this._following;
-    if (!id) return nothing;
+    const playlist = this._activePlaylist;
+    if (!id && !playlist) return nothing;
+    const current = !id && this._libraryImages.find((photo) => photo.path === this._currentPhoto);
     return html`
-      <button class="follow-bar" aria-haspopup="dialog" ?disabled=${this._busy}
-        @click=${() => this._browseCollection(id, true)}>
-        <span class="follow-name">
-          ${this._collectionCover(id)}
-          <span><small><i></i>Following</small><strong>${this._collectionName(id)}</strong></span>
+      <button class="button now-playing" aria-haspopup="dialog" ?disabled=${this._busy}
+        @click=${(event) => id ? this._browseCollection(id, true) : this._openPlaylist(playlist, event.currentTarget)}>
+        <span class="playing-name">
+          ${id ? this._collectionCover(id) : current ? this._thumbnail(current) : nothing}
+          <span><small><i></i>Now playing</small><strong>${id ? this._collectionName(id) : playlist}</strong></span>
         </span>
-        <span class="button">Manage</span>
-      </button>
-      ${this._collectionError ? html`<p class="message error">Could not display the latest collection photo.</p>` : nothing}`;
+        <span class="library-chevron" aria-hidden="true"></span>
+      </button>`;
   }
 
   _browseCollection(id, manage = false) {
@@ -1413,42 +1414,48 @@ class Bloomin8LibraryPanel extends LitElement {
 
   _renderLibrary() {
     const photos = this._filteredPhotos();
+    const shortcuts = this._playlists.filter(({ name }) => name !== this._activePlaylist);
+    const viewAll = () => this._openSection("playlists");
     return html`
       ${this._canShortenIdle || this._shortPlaylists.length ? html`
         <div class="battery-banner">
           <span>Battery optimizations available</span>
           <button type="button" class="button" ?disabled=${this._busy} @click=${() => this._openSection("battery")}>Review</button>
         </div>` : nothing}
-      ${this._collectionBanner()}
+      ${this._following && this._collectionError ? html`<p class="message error">Could not display the latest collection photo.</p>` : nothing}
       <div class="library-layout">
+        ${this._nowPlaying()}
         <div class="library-playlists">
-          <div class="library-section-header">
-            <h3>Playlists</h3>
-            <button type="button" class="button button-ghost all-playlists" aria-label="View all playlists"
-              ?disabled=${this._busy} @click=${() => this._openSection("playlists")}>
-              View all<span class="library-chevron" aria-hidden="true"></span>
+          <h3>
+            <span>Playlists</span>
+            <button class="playlist-heading-link" aria-label="View all playlists" aria-haspopup="dialog"
+              ?disabled=${this._busy} @click=${viewAll}>
+              Playlists<span class="library-chevron" aria-hidden="true"></span>
             </button>
-            <button type="button" class="button new-playlist" ?disabled=${this._busy}
-              @click=${() => {
-                this._openSection("playlist");
-                this._editPlaylist();
-              }}>
-              <span class="plus" aria-hidden="true"></span>New playlist
-            </button>
-          </div>
-          ${this._playlists.length ? html`
+          </h3>
+          ${shortcuts.length ? html`
             <div class="playlist-covers">
-              ${this._playlists.map((playlist) => html`
+              ${shortcuts.map((playlist) => html`
                 <button type="button" class="button button-media playlist-cover" ?disabled=${this._busy}
                   @click=${(event) => this._openPlaylist(playlist.name, event.currentTarget)}>
                   <span class="thumbnail">
                     <span class="playlist-placeholder" aria-hidden="true">♫</span>
                     ${this._thumbnail(playlist)}
-                    ${this._playlistBadge(playlist.name)}
                   </span>
                   <span class="playlist-label">${playlist.name}</span>
                 </button>`)}
-            </div>` : this._busy ? nothing : html`<p class="empty">No playlists on this frame.</p>`}
+            </div>` : this._busy ? nothing : html`<p class="empty">${this._playlists.length ? "No other playlists." : "No playlists on this frame."}</p>`}
+          <button class="button button-ghost all-playlists" aria-label="View all playlists" aria-haspopup="dialog"
+            ?disabled=${this._busy} @click=${viewAll}>
+            View all<span class="library-chevron" aria-hidden="true"></span>
+          </button>
+          <button class="button button-icon new-playlist" aria-label="New playlist" title="New playlist" ?disabled=${this._busy}
+            @click=${() => {
+              this._openSection("playlist");
+              this._editPlaylist();
+            }}>
+            <span class="plus" aria-hidden="true"></span>
+          </button>
         </div>
         <div class="library-photos">
           <div class="library-section-header">
