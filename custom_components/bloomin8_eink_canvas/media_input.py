@@ -12,7 +12,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from PIL import Image, ImageCms
 from yarl import URL
 
-from .const import HAS_JXL, JXL_FORMATS, SUPPORTED_FORMATS
+from .const import SUPPORTED_FORMATS
 
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
@@ -31,12 +31,6 @@ async def read_bounded(response: aiohttp.ClientResponse, limit: int = MAX_RESPON
 
 
 def open_image(data: bytes) -> Image.Image:
-    if fmt in JXL_FORMATS:
-        if not HAS_JXL:
-            raise ValueError("JXL support is not installed")
-        width, height = _read_jxl_dimensions(data)
-        if width * height > max_pixels:
-            raise ValueError("Image too large")
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("Image too large")
     try:
