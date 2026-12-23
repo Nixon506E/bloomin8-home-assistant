@@ -37,6 +37,50 @@ class WakeScheduleTests(IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.translation_key, "playlist_changed")
         coord._api.show_playlist.assert_awaited_once()
 
+    async def test_native_playlist_uses_image_and_keeps_saved_order_after_upgrade(self):
+        coord = self._coordinator()
+        name = "Family trip"
+        info = {
+            "screen_model": "EL285TW2", "version": "0.3.4", "play_type": 2,
+            "playlist": name, "image": "b", "next_time": 1045,
+        }
+        coord._api.get_playlists.return_value = []
+        coord._api.get_device_info.return_value = info
+        coord._playlist_to_reload = name
+        coord.async_set_updated_data(info)
+        self.assertIsNone(coord._playlist_to_reload)
+        playlist = {"name": name, "list": [{"name": path, "duration": 60} for path in "abc"]}
+        with patch.object(module.time, "time", return_value=1000), patch.object(module, "async_track_point_in_utc_time"):
+            self.assertTrue(await coord.async_save_playlist(playlist, original_name=None))
+            await coord.async_play_from_photo(name, 1, "b")
+            self.assertEqual(coord._playlist_deadline, 1045)
+            coord._api.show_playlist.assert_awaited_once_with(name, image="b")
+            coord._api.show_next.assert_not_awaited()
+            edited = dict(playlist, list=list(reversed(playlist["list"])))
+            self.assertTrue(await coord.async_save_playlist(edited, original_name=name))
+            self.assertIsNone(coord._playlist_to_reload)
+            await coord.async_next_photo()
+            coord._api.show_playlist.assert_awaited_once()
+            coord._api.show_next.assert_awaited_once()
+            self.assertEqual(coord.data["image"], "a")
+
+    async def test_direct_playlist_start_is_model_specific_and_handles_repeated_photos(self):
+        for screen, version, path, direct in [
+            ("EL285TW2", "0.3.10", "b", True),
+            ("EL285TW2", "0.3.4", "a", False),
+            ("EL285TW2", "0.3.1", "b", False),
+            ("EL285TW2", "unknown", "b", False),
+            ("EL100UF1", "1.2.40", "b", False),
+        ]:
+            with self.subTest(screen=screen, version=version, path=path):
+                coord = self._coordinator()
+                info = {"screen_model": screen, "version": version, "playlist": "All", "play_type": 2, "image": path}
+                coord.async_set_updated_data(info)
+                coord._playlist_details["All"] = {"list": [{"name": "a"}, {"name": path}]}
+                coord._api.get_device_info.return_value = info
+                await coord.async_play_from_photo("All", 1, path)
+                self.assertEqual(coord._api.show_next.await_count, 0 if direct else 1)
+
     async def test_play_from_photo_reports_where_playback_stopped(self):
         paths = ["/gallerys/default/a.jpg", "/gallerys/default/b.jpg", "/gallerys/default/c.jpg"]
         info = {"image": paths[0], "playlist": "All", "play_type": 2}

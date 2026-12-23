@@ -296,7 +296,7 @@ class FrameLibraryTests(IsolatedAsyncioTestCase):
         self.assertFalse(self.cache.galleries)
 
     async def test_gallery_create_recovers_contents_after_lost_reply(self):
-        self.api._sanitize_gallery = EinkCanvasApiClient._sanitize_gallery
+        self.api._sanitize_gallery = EinkCanvasApiClient(self.hass, "frame", session=Mock())._sanitize_gallery
         self.api.create_gallery.return_value = False
         self.api.get_galleries.return_value = [{"name": "New_trip"}]
         self.api.get_gallery_images.return_value = {"data": [{"name": "a.jpg"}], "total": 1}
@@ -304,7 +304,7 @@ class FrameLibraryTests(IsolatedAsyncioTestCase):
         self.assertIn("a.jpg", self.cache.galleries["New_trip"])
 
     async def test_gallery_creation_deletion_and_preview_cleanup(self):
-        self.api._sanitize_gallery = EinkCanvasApiClient._sanitize_gallery
+        self.api._sanitize_gallery = EinkCanvasApiClient(self.hass, "frame", session=Mock())._sanitize_gallery
         self.api.get_galleries.return_value = []
         self.api.create_gallery.side_effect = [False, True]
         self.assertFalse(await self.cache.async_create_gallery("Spring trip"))

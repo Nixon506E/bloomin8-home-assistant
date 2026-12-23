@@ -37,7 +37,7 @@ The following example shows selected fields from `GET /deviceInfo`.
 }
 ```
 
-`play_duration` is the current item's configured duration in seconds. In the live playlist test, `next_time` remained zero while the playlist advanced. The separate upstream alarm is available through `GET /upstream/pull_settings`.
+`play_duration` is the current item's configured duration in seconds. In the live 0.3.1 playlist test, `next_time` remained zero while the playlist advanced. On 28.5-inch firmware 0.3.4, the [vendor](https://support.bloomin8.com/hc/en-us/articles/13924709138831-Download-Firmware) reports the next local photo change in `next_time`. The separate upstream alarm is available through `GET /upstream/pull_settings`.
 
 | Playback mode | Example `POST /show` body |
 | --- | --- |
@@ -45,7 +45,7 @@ The following example shows selected fields from `GET /deviceInfo`.
 | Gallery slideshow | `{"play_type":1,"gallery":"default","image":"garden.jpg","duration":10800}` |
 | Local playlist | `{"play_type":2,"playlist":"Morning"}` |
 
-The vendor lists optional `dither` values `0` (Floyd–Steinberg) and `1` (JJN). On the tested firmware, playlist playback starts at item zero even if the body includes an `image` path. Each subsequent `POST /showNext` advances one position and can render the intermediate photo.
+The vendor lists optional `dither` values `0` (Floyd–Steinberg) and `1` (JJN). On 28.5-inch firmware 0.3.1, playlist playback starts at item zero even if the body includes an `image` path. Each subsequent `POST /showNext` advances one position and can render the intermediate photo. On 0.3.4, the vendor documents direct selection by photo path. A missing path starts playback at the first photo.
 
 ## Photos and galleries
 
@@ -73,6 +73,8 @@ The vendor lists optional `dither` values `0` (Floyd–Steinberg) and `1` (JJN).
 | `GET /playlist` | Query `name` | JSON playlist definition in the shape below. | Live, vendor |
 | `PUT /playlist` | JSON playlist definition | Creates or replaces a local playlist. HTTP 200 on success. | Vendor, client |
 | `DELETE /playlist` | Query `name` | Deletes the named playlist. HTTP 200 on success. | Vendor, client |
+
+On a 28.5-inch frame running 0.3.4, reading a playlist with spaces in its name worked with both `%20` and `+`. Deleting it also succeeded. Both operations failed on 0.3.1.
 
 A duration playlist holds ordered photo paths and durations in seconds.
 
@@ -113,7 +115,7 @@ For the complete settings fields, timestamp formats, and server callbacks, see t
 | `GET /log/{YYYY-MM-DD}.log` | Filename in path | Contents of that day's log as text. | Live |
 | `DELETE /log` | No filename documented | Clears stored logs. Firmware includes the message `all logs deleted`. | Firmware |
 | `POST /restore` | Request fields unverified | Factory reset. Successful response shape unverified. | Firmware |
-| `POST /update` | Multipart firmware package | The empty-body route check returned `{"status":"fail"}`. The firmware handler builds a result with `status`, `c5`, `p4`, and `n32`. Successful installation was not verified. | Live empty request, firmware |
+| `POST /update` | Multipart field `update` with the intact 28.5-inch TAR as `application/octet-stream` | `{"status":"ok","c5":"updated","p4":"updated","n32":"updated"}` followed by a reboot. Verify the version with `GET /deviceInfo`. | Live upgrade from 0.3.1 to 0.3.4 on a 28.5-inch frame. The transfer took 27 seconds with `max_idle=600`. |
 | `POST /ripple/update` | Multipart display-controller update, field `update` | Updates the display controller firmware. Response shape unverified. | Firmware |
 | `POST /waveform/update` | Display waveform data. Request fields unverified. | Writes the waveform partition. Response shape unverified. | Firmware |
 

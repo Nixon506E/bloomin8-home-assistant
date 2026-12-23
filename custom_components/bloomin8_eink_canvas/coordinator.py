@@ -33,7 +33,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .api_client import EinkCanvasApiClient, keep_awake_during_sync
-from .const import DOMAIN
+from .const import DOMAIN, supports_playlist_fixes
 from .playlist_timing import MAX_FRAME_TIME, clamp_durations, position_at
 
 if TYPE_CHECKING:
@@ -280,11 +280,16 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
                 self._store.async_delay_save(self._cache_contents, 1)
             return playlist
 
+    def _invalid_playlist_spacing(self, name: str) -> bool:
+        if supports_playlist_fixes(self.data):
+            return name.strip() != name or not name.isprintable()
+        return any(char.isspace() for char in name)
+
     async def async_put_playlist(self, playlist: dict[str, Any]) -> bool:
         name = playlist["name"]
         async with self._playlist_lock:
             # Older clients send an upsert without identifying the original playlist.
-            if any(char.isspace() for char in name):
+            if self._invalid_playlist_spacing(name):
                 summaries = await self._api.get_playlists()
                 if summaries is None:
                     raise HomeAssistantError(translation_domain=DOMAIN, translation_key="list_playlists")
@@ -294,7 +299,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
 
     async def async_save_playlist(self, playlist: dict[str, Any], *, original_name: str | None) -> bool:
         name = playlist["name"]
-        if name != original_name and any(char.isspace() for char in name):
+        if name != original_name and self._invalid_playlist_spacing(name):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="playlist_name_spaces")
         async with self._playlist_lock:
             if original_name == name:
@@ -348,6 +353,7 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         info = self.data or {}
         if (
             info.get("play_type") in (2, "2") and info.get("playlist") == name
+            and not supports_playlist_fixes(info)
             and _playlist_paths(self.cached_playlist(name) or {}) != _playlist_paths(playlist)
         ):
             # The frame can keep using its in-memory order after it saves the edited list.
@@ -415,6 +421,8 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         if self._shutdown_requested or info.get("play_type") not in (2, "2"):
             return
         name = info.get("playlist")
+        if supports_playlist_fixes(info):
+            self._playlist_to_reload = None
         if self._playlist_to_reload and name == self._playlist_to_reload:
             return
         playlist = self.cached_playlist(name) or {}
@@ -588,14 +596,17 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
             await self._async_play_from_position(name, index, path)
 
     async def _async_play_from_position(self, name: str, index: int, path: str) -> None:
-        # Firmware 0.3.1 starts at list[0] even when /show includes an image path.
-        for position in range(index + 1):
-            if position == 0:
-                accepted = await self._api.show_playlist(name)
-            else:
+        # A path alone cannot select a later occurrence of the same photo.
+        paths = _playlist_paths(self.cached_playlist(name) or {})
+        if supports_playlist_fixes(self.data) and path not in paths[:index]:
+            position = index
+            accepted = await self._api.show_playlist(name, image=path)
+        else:
+            position = 0
+            accepted = await self._api.show_playlist(name)
+            while accepted and position < index:
+                position += 1
                 accepted = await self._api.show_next()
-            if not accepted:
-                break
 
         info = await self._api.get_device_info(wake=False)
         if info:
@@ -651,7 +662,11 @@ class EinkCanvasDeviceInfoCoordinator(DataUpdateCoordinator[dict[str, Any] | Non
         self.last_contact_success = data is not None
         if data is not None:
             self._last_successful_update = dt_util.utcnow()
-            if data.get("playlist") != self._playlist_to_reload or data.get("play_type") not in (2, "2"):
+            if (
+                data.get("playlist") != self._playlist_to_reload
+                or data.get("play_type") not in (2, "2")
+                or supports_playlist_fixes(data)
+            ):
                 self._playlist_to_reload = None
         super().async_set_updated_data(data)
         self._store.async_delay_save(self._cache_contents, 1)

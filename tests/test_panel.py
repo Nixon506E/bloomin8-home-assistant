@@ -154,6 +154,7 @@ class LibraryPanelTests(IsolatedAsyncioTestCase):
                         "id": "one", "name": "Living Room", "entity_id": None,
                         "idle_entity_id": "select.living_room_idle",
                         "battery_entity_id": "sensor.living_room_battery", "battery": 64,
+                        "playlist_name_spaces": False,
                         "library_synced": galleries_synced and playlists_cached,
                         "screen": {
                             "width": 480, "height": 800,

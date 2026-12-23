@@ -41,7 +41,7 @@ See the [firmware requests](docs/firmware-requests.md) for proposed changes to t
 | Device identity | The Bluetooth address identifies the frame across IP changes. Existing device and entity registrations migrate in place. [Related PR #31][pr31] |
 | Bluetooth wake and presence | **Wake** keeps an online frame awake or wakes it over Bluetooth and waits for Wi-Fi. The Connectivity sensor can use Bluetooth sightings, including from a proxy added after IP setup. [Related PR #30][pr30] |
 | Power saving | Review idle time and playlist intervals in **Battery optimizations**. Long syncs send a keep-alive near the idle deadline. Sleep and post-action status checks use Wi-Fi only. |
-| Frame firmware | Home Assistant checks the BLOOMIN8 release catalog daily without waking the frame. The device page shows the installed and latest listed versions for 7.3-, 10-, 13.3-, and 28.5-inch frames. The screen model selects the correct release track, including the two 13.3-inch generations. Use the BLOOMIN8 app for installation. |
+| Frame firmware | Home Assistant checks the BLOOMIN8 release catalog daily without waking the frame. The device page shows the installed and latest listed versions for 7.3-, 10-, 13.3-, and 28.5-inch frames. The screen model selects the correct release track, including the two 13.3-inch generations. On a 28.5-inch frame running 0.3.1 or later, open **Firmware** on the device page and select **Install**. Charge the frame above 30% first. Home Assistant verifies the download, temporarily extends short idle times, and checks the installed version after reboot. Other models use the BLOOMIN8 app for installation. |
 | Downloadable diagnostics | Get the frame logs, photo and playlist counts, per-playlist timing, and the active playlist and photo in one Home Assistant diagnostics report. |
 | Device information | Find firmware and hardware details on the device page, free storage in MB under Diagnostics, and the active playlist in the media player’s title. |
 | Automation controls | Use the frame’s buttons for device commands, select entities for sleep and wake settings, and the media player’s **Next** action during local playlist or gallery playback. See the [changelog](CHANGELOG.md) for replacements for removed actions and sensors. |
@@ -105,11 +105,13 @@ When supplying a file path or URL directly, [configure the Home Assistant allowl
 | Upload dithered image data | Supply a `filename` and base64 `dithered_image_data` prepared for the target frame. |
 | Delete image | Supply the `filename` and optionally the `gallery`. |
 
-Use a hyphen or underscore when creating or renaming a playlist. Home Assistant rejects spaces because the 28.5-inch frame on firmware 0.3.1 can list these names but cannot read or delete them through its local API. **Refresh library** keeps the other playlists available and identifies any it could not read.
-
 If a photo upload is interrupted, use **Refresh library** before uploading it again. The frame can save an image before Home Assistant receives its filename.
 
-In the fixed-duration playlist editor, hold and drag a photo to reorder it. After you reorder the active playlist, **Next photo** reloads the saved order and advances from the photo on the frame. If you removed that photo, playback starts at the first photo. The frame can display intermediate photos while it advances. You can browse and edit the playlist while **Next photo** runs.
+## Local playlists
+
+In the fixed-duration playlist editor, hold and drag a photo to reorder it. On 28.5-inch frames running 0.3.4 or later, playlist and gallery names can contain spaces, **Play from this photo** jumps directly to a photo, and **Next photo** follows the saved order after an edit.
+
+On other firmware, use a hyphen or underscore instead of a space. Home Assistant restarts an edited playlist on **Next photo** and steps through it to reach the correct photo. Intermediate photos can appear. Home Assistant also steps through the playlist when you select a later occurrence of the same photo.
 
 To start a saved playlist from a dashboard or automation, target the frame’s media player:
 

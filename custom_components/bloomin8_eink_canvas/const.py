@@ -57,6 +57,19 @@ CONF_BLUETOOTH_PRESENCE = "bluetooth_presence"
 _PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
+def firmware_version(version: object) -> tuple[int, ...]:
+    if not isinstance(version, str) or not re.fullmatch(r"\d{1,9}\.\d{1,9}\.\d{1,9}", version):
+        return ()
+    return tuple(map(int, version.split(".")))
+
+
+def supports_playlist_fixes(info: dict[str, object] | None) -> bool:
+    return bool(
+        info and info.get("screen_model") == "EL285TW2"
+        and firmware_version(info.get("version")) >= (0, 3, 4)
+    )
+
+
 def is_private_frame_ip(host: str) -> bool:
     try:
         address = IPv4Address(host)

@@ -1,8 +1,28 @@
+import asyncio
+import base64
+import hashlib
+from io import BytesIO
+import tarfile
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-from http_fixtures import json_response
+from homeassistant.exceptions import HomeAssistantError
+
+from http_fixtures import json_response, set_body
 from custom_components.bloomin8_eink_canvas import update
+
+
+def package(*, version=b"0.3.4", include_controller=True):
+    data = BytesIO()
+    with tarfile.open(fileobj=data, mode="w") as archive:
+        for name in ("AB0128.5", "AB0128.5_p4", "rdts"):
+            if name == "rdts" and not include_controller:
+                continue
+            header = b"\xe9".ljust(48, b"\0") + version.ljust(32, b"\0") + name.encode().ljust(32, b"\0")
+            member = tarfile.TarInfo(f"ota/{name}.bin")
+            member.size = len(header)
+            archive.addfile(member, BytesIO(header))
+    return data.getvalue()
 
 
 class FirmwareTests(IsolatedAsyncioTestCase):
@@ -101,6 +121,59 @@ class FirmwareTests(IsolatedAsyncioTestCase):
             await entity.async_update()
             self.assertEqual(entity.latest_version, "1.2.3")
             self.assertTrue(entity.available)
+
+    async def test_install_downloads_only_the_verified_release_for_the_frame(self):
+        runtime = Mock(frame_id="A1:B2:C3:D4:E5:F6")
+        runtime.coordinator.data = {"version": "0.3.1", "board_model": "AB0128.5", "screen_model": "EL285TW2"}
+        runtime.library._lock = asyncio.Lock()
+        runtime.coordinator._playlist_lock = asyncio.Lock()
+        install = runtime.api_client.async_install_firmware = AsyncMock()
+        entity = update.FrameFirmware(Mock(runtime_data=runtime), "285")
+        entity.hass = Mock(async_add_executor_job=asyncio.to_thread)
+        self.assertEqual(entity.supported_features, update.UpdateEntityFeature.INSTALL)
+        name = "eink_frame_ota/285/bloomin8_285_ota_0.3.4.tar"
+        data = package()
+        meta = {
+            "name": name, "bucket": "bloomin8-release.appspot.com", "generation": "123",
+            "md5Hash": base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode(),
+        }
+        with patch.object(update, "async_get_clientsession") as session:
+            get = session.return_value.get
+            get.return_value.__aenter__.return_value = json_response({"items": [{"name": name}]})
+            get.return_value.__aenter__.return_value.raise_for_status = Mock()
+            await entity.async_update()
+            for metadata, body in [
+                (json_response({}, 302), b""),
+                (json_response(dict(meta, name="other")), b""),
+                (json_response(meta), data[:-1]),
+                (json_response(meta), data),
+            ]:
+                with self.subTest(size=len(body)):
+                    get.return_value.__aenter__.side_effect = [metadata, set_body(Mock(status=200), body)]
+                    if body != data:
+                        with self.assertRaises(HomeAssistantError) as err:
+                            await entity.async_install(None, False)
+                        self.assertEqual(err.exception.translation_key, "firmware_download")
+                        install.assert_not_awaited()
+                        continue
+                    await entity.async_install(None, False)
+            self.assertEqual(get.call_args.kwargs["params"], {"alt": "media", "generation": "123"})
+            self.assertTrue(all(not request.kwargs["allow_redirects"] for request in get.call_args_list))
+        install.assert_awaited_once_with(
+            "bloomin8_285_ota_0.3.4.tar", data, "0.3.4", runtime.coordinator.async_set_updated_data
+        )
+        runtime.coordinator.data["version"] = "0.3.4"
+        with self.assertRaises(HomeAssistantError):
+            await entity.async_install(None, False)
+        runtime.coordinator.data["screen_model"] = "EL100UF1"
+        self.assertFalse(entity.supported_features)
+        install.assert_awaited_once()
+
+    def test_package_requires_both_esp_versions_and_the_controller(self):
+        for data in (package(version=b"0.3.1"), package(include_controller=False)):
+            checksum = base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode()
+            with self.assertRaises(ValueError):
+                update._validate_package(data, checksum, "0.3.4")
 
     def test_validation_actions_use_commit_pins(self):
         from pathlib import Path

@@ -38,6 +38,7 @@ from .library import FrameLibrary
 from .media_input import MAX_FRAME_PIXELS, MAX_IMAGE_BYTES, download_image, open_image, read_resolved_image
 from .const import (
     is_path_segment,
+    supports_playlist_fixes,
     DOMAIN,
     DEFAULT_NAME,
     CONF_MAC_ADDRESS,
@@ -329,6 +330,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EinkCanvasConfigEntry) -
     @callback
     def _on_coordinator_update() -> None:
         if coordinator.data is not None:
+            api_client.supports_gallery_spaces = supports_playlist_fixes(coordinator.data)
             if isinstance(idle := coordinator.data.get("max_idle"), int):
                 api_client.max_idle_seconds = idle
             if not entry.data.get(CONF_MAC_ADDRESS) and (mac := normalize_bt_mac(coordinator.data.get("bt_mac"))):

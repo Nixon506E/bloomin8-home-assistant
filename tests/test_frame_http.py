@@ -71,6 +71,82 @@ class FrameHttpTests(IsolatedAsyncioTestCase):
         with patch.object(self.session, "put", side_effect=TimeoutError()):
             self.assertFalse(await self.api.async_disable_upstream_pull())
 
+    async def test_gallery_spaces_use_the_same_name_for_creation_and_upload(self):
+        for enabled, name in [(False, "Winter_trip"), (True, "Winter trip")]:
+            self.api.supports_gallery_spaces = enabled
+            self.assertTrue(await self.api.create_gallery("Winter trip"))
+            self.assertEqual(self.requests[-1][2]["name"], name)
+            self.payload = {"path": f"/gallerys/{name}/a.jpg"}
+            await self.api.upload_image(b"photo", "a.jpg", gallery="Winter trip", show_now=False)
+            self.assertEqual(self.requests[-1][2]["gallery"], name)
+
+    async def test_firmware_aborts_when_timer_does_not_change_and_reports_failed_restore(self):
+        self.api._mac_address = "D1:0B:D0:83:AD:DD"
+        info = {
+            "screen_model": "EL285TW2", "board_model": "AB0128.5", "bt_mac": "D10BD083ADDD",
+            "version": "0.3.1", "battery": 78, "max_idle": 10,
+        }
+        for final, error in [(info, "firmware_idle"), (None, "firmware_restore")]:
+            self.api.get_device_info = AsyncMock(side_effect=[info, info, final])
+            with self.assertRaises(HomeAssistantError) as raised:
+                await self.api.async_install_firmware("frame.tar", b"package", "0.3.4", Mock())
+            self.assertEqual(raised.exception.translation_key, error)
+        self.assertEqual([request[1] for request in self.requests], ["/settings", "/settings"])
+
+    async def test_firmware_install_checks_components_version_and_restores_idle(self):
+        self.api._mac_address = "D1:0B:D0:83:AD:DD"
+        old = {
+            "screen_model": "EL285TW2", "board_model": "AB0128.5", "bt_mac": "D10BD083ADDD",
+            "version": "0.3.1", "battery": 78, "max_idle": 10,
+        }
+        success = {"status": "ok", "c5": "updated", "p4": "updated", "n32": "updated"}
+        for result, version in [(success, "0.3.4"), (dict(success, p4="failed"), "0.3.4"), (success, "0.3.1")]:
+            with self.subTest(result=result, version=version):
+                self.requests.clear()
+                self.payload = result
+                current = dict(old, version=version)
+                self.api.get_device_info = AsyncMock(side_effect=[
+                    old, dict(old, max_idle=600), dict(current, max_idle=600), current,
+                ])
+                publish = Mock()
+                with patch("asyncio.sleep", new=AsyncMock()):
+                    if result == success and version == "0.3.4":
+                        await self.api.async_install_firmware("frame.tar", b"package", "0.3.4", publish)
+                    else:
+                        with self.assertRaises(HomeAssistantError) as raised:
+                            await self.api.async_install_firmware("frame.tar", b"package", "0.3.4", publish)
+                        self.assertEqual(raised.exception.translation_key, "firmware_unconfirmed")
+                self.assertEqual([req[1] for req in self.requests], ["/settings", "/whistle", "/update", "/settings"])
+                self.assertEqual(json.loads(self.requests[0][-1]), {"max_idle": 600})
+                self.assertIn(b'name="update"; filename="frame.tar"', self.requests[2][-1])
+                self.assertEqual(json.loads(self.requests[-1][-1]), {"max_idle": 10})
+                publish.assert_called_with(current)
+
+    async def test_firmware_preflight_and_lost_reply(self):
+        self.api._mac_address = "D1:0B:D0:83:AD:DD"
+        info = {
+            "screen_model": "EL285TW2", "board_model": "AB0128.5", "bt_mac": "D10BD083ADDD",
+            "version": "0.3.1", "battery": 78, "max_idle": -1,
+        }
+        for change, error in [
+            ({"bt_mac": "FFFF00001111"}, "firmware_identity"),
+            ({"battery": 30}, "firmware_battery"),
+            ({"version": "0.3.4"}, "firmware_unavailable"),
+            ({"max_idle": None}, "firmware_idle"),
+        ]:
+            self.api.get_device_info = AsyncMock(return_value=info | change)
+            with self.assertRaises(HomeAssistantError) as raised:
+                await self.api.async_install_firmware("frame.tar", b"package", "0.3.4", Mock())
+            self.assertEqual(raised.exception.translation_key, error)
+        self.assertEqual(self.requests, [])
+        self.api.get_device_info = AsyncMock(return_value=info)
+        with patch("asyncio.sleep", new=AsyncMock()), patch.object(self.session, "post", side_effect=TimeoutError) as post:
+            with self.assertRaises(HomeAssistantError) as raised:
+                await self.api.async_install_firmware("frame.tar", b"package", "0.3.4", Mock())
+            self.assertEqual(raised.exception.translation_key, "firmware_unconfirmed")
+            post.assert_called_once()
+            self.assertFalse(post.call_args.kwargs["allow_redirects"])
+
     async def test_raw_upload(self):
         self.assertTrue(await self.api.upload_dithered_image_data(b"raw", "canvas.bin"))
         method, path, query, body = self.requests[-1]

@@ -1,24 +1,15 @@
 # BLOOMIN8 firmware requests
 
-## Bugs
+## Fixed on the 28.5-inch frame in 0.3.4
 
-### Read and delete playlist names with spaces
+- **Playlist names with spaces.** Verified reading and deleting an existing three-photo playlist through the local API.
+- **Start at a selected photo.** Send the photo path in the `image` field of `POST /show` with `play_type=2`.
+- **Edited playlist order.** Playback continues from the displayed photo in the saved order.
+- **Next photo change.** During a local slideshow, `GET /deviceInfo` reports the change time in `next_time`.
 
-On the 28.5-inch frame running 0.3.1, a name with spaces works in the JSON bodies of `PUT /playlist` and `POST /show` and appears in `GET /playlist/list`. Reading it with either `%20` or `+` for a space returns 404. Deletion also fails. Please decode the name query parameter for both operations.
-
-### Start a playlist at a specific photo
-
-On the 28.5-inch frame running 0.3.1, `POST /show` with `play_type=2`, `playlist`, and `image` always starts at the first photo. Please honor the requested image. The current workaround is to call `/showNext` repeatedly, which can render intermediate photos.
-
-### Use the saved order when advancing an edited playlist
-
-On the 28.5-inch frame running 0.3.1, moving a photo into second place in the active playlist saved the new order, but `/showNext` went from the first photo to the third. Please use the updated list and advance from the displayed photo. Starting the playlist again reloads the saved order.
+See the [BLOOMIN8 release notes](https://support.bloomin8.com/hc/en-us/articles/13924709138831-Download-Firmware) for the firmware changes.
 
 ## Feature requests
-
-### Report the time of the next photo change
-
-On firmware 0.3.1, `GET /deviceInfo` returns `next_time=0` during playlist playback. Return the Unix timestamp of the next photo change and update it when the timer restarts. Reserve `0` for when no change is scheduled.
 
 ### Set quiet hours for local playlists
 
@@ -26,4 +17,4 @@ Let users set a daily blackout period in local time. Skip playlist wakes during 
 
 ### Make Wi-Fi optional on playlist wakes
 
-Add an option to advance a local playlist with Wi-Fi off. The photos are already on the frame, so it could save battery on each scheduled change.
+Firmware 0.3.4 can advance a local slideshow while offline. Add a setting to skip the Wi-Fi connection attempt on each playlist wake to save battery.

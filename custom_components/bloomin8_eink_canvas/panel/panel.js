@@ -646,8 +646,14 @@ class Bloomin8LibraryPanel extends LitElement {
     this._playlistRemoval = undefined;
   }
 
+  get _allowsPlaylistSpaces() {
+    return this._frames.find(frame => frame.id === this._frameId)?.playlist_name_spaces;
+  }
+
   get _playlistNameHasSpaces() {
-    return this._draft && this._draft.name !== this._draft.originalName && /\s/u.test(this._draft.name);
+    if (!this._draft || this._draft.name === this._draft.originalName) return false;
+    const { name } = this._draft;
+    return this._allowsPlaylistSpaces ? name.trim() !== name : /\s/u.test(name);
   }
 
   _savePlaylist(event) {
@@ -683,7 +689,8 @@ class Bloomin8LibraryPanel extends LitElement {
   }
 
   _duplicatePlaylist() {
-    const base = `${this._playlist.name.replaceAll(" ", "_")}-copy`;
+    const source = this._playlist.name;
+    const base = (this._allowsPlaylistSpaces ? source : source.replaceAll(" ", "_")) + "-copy";
     const names = new Set(this._playlists.map(({ name }) => name.toLowerCase()));
     let name = base;
     for (let i = 2; names.has(name.toLowerCase()); i++) name = `${base}-${i}`;
@@ -1795,7 +1802,9 @@ class Bloomin8LibraryPanel extends LitElement {
         ${this._draft && this._playlistNameConflict ? html`
           <p class="error" id="name-conflict" role="alert">A playlist already uses that name. Choose another name.</p>` : nothing}
         ${this._playlistNameHasSpaces ? html`
-          <small class="error" id="name-spaces">Playlist names cannot contain spaces. Use a hyphen or underscore.</small>` : nothing}
+          <small class="error" id="name-spaces">${this._allowsPlaylistSpaces
+            ? "Remove spaces at the start or end of the name."
+            : "Playlist names cannot contain spaces. Use a hyphen or underscore."}</small>` : nothing}
         ${this._draft ? this._editTiming() : title === this._activePlaylist ? html`
           <div class="playlist-playback">
             <span class="playlist-active">Active</span>

@@ -18,9 +18,9 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 - The editor shows a drag-to-reorder hint below photos in fixed-duration playlists.
 - Switching to **Time of day** starts the first photo at 06:00 and spaces the others by their durations. Playlists longer than 18 hours fit proportionally between 06:00 and midnight.
 - The active photo and dashboard artwork now follow timer restarts after a Bluetooth wake. Home Assistant checks the photo over Wi-Fi after long playlist intervals.
-- New and renamed playlists require names without spaces. Existing playlists keep their names.
+- On 28.5-inch frames with firmware 0.3.4 or later, playlist and gallery names can contain spaces and playback can start directly at a selected photo.
 - Failed playlist saves and deletes now check the frame before updating the cache. Gallery and photo deletes also check for confirmed removal. One unreadable playlist no longer prevents a library sync.
-- After an active playlist is reordered, **Next photo** reloads the saved order once and plays the successor of the displayed photo.
+- **Next photo** uses the new order after an edit. Home Assistant reloads the playlist on firmware that needs it.
 - Open the editor or browse photos while **Next photo** runs. The Next button shows progress and prevents a second advance.
 - Save updates the playlist when you change its name. Use **Duplicate playlist** in the view menu to create a separate copy.
 - Editing keeps the playlist title, active photo, and grid in place. Edit the underlined title to name the playlist. Tap the timing below it to edit playback settings. Use **+** to add photos and **−** to select photos to remove.
@@ -54,6 +54,7 @@ This project adheres to **[Semantic Versioning](https://semver.org/)**.
 - The Library suggests a 10-second idle timeout and flags playlists with photo intervals under one hour. Green checks mark the minimum idle timeout, single-photo playback, or an active playlist with at least one hour per photo. Sync sends a keep-alive near the idle deadline.
 
 ### Frame firmware
+- Install updates from Home Assistant on 28.5-inch frames running firmware 0.3.1 or later. Home Assistant verifies the package, checks all three components and restores the idle time after reboot.
 - See the installed and latest listed firmware versions on the device page for all four frame sizes, including both 13.3-inch firmware tracks. Checking for an update leaves the frame asleep.
 
 ### Wake and library access

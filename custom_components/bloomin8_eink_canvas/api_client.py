@@ -32,6 +32,7 @@ from .const import (
     MAX_RIPPLE_BYTES,
     RIPPLE_NAME,
     normalize_bt_mac,
+    firmware_version,
     is_private_frame_ip,
     is_path_segment,
     ENDPOINT_SHOW,
@@ -116,6 +117,7 @@ class EinkCanvasApiClient:
         # Rate limit: avoid spamming BLE wake on repeated calls.
         self._last_ble_wake_attempt = 0.0
         self.max_idle_seconds = 10
+        self.supports_gallery_spaces = False
         self._last_idle_reset: float | None = None
         self._keepalive_lock = asyncio.Lock()
 
@@ -137,12 +139,13 @@ class EinkCanvasApiClient:
         attempt_http_anyway = bool(wake is True)
         return attempt_http_anyway, do_ble_wake
 
-    @staticmethod
-    def _sanitize_gallery(gallery: str) -> str:
+    def _sanitize_gallery(self, gallery: str) -> str:
         """Make gallery names safe for the device API."""
         g = (gallery or "").strip()
         if not g:
             return "default"
+        if self.supports_gallery_spaces and is_path_segment(g):
+            return g
         g = re.sub(r"\s+", "_", g)
         g = re.sub(r"[^A-Za-z0-9._-]", "_", g)
         g = re.sub(r"_+", "_", g).strip("._-")
@@ -774,6 +777,89 @@ class EinkCanvasApiClient:
         except Exception as err:
             _LOGGER.debug("Error in update settings: %s", type(err).__name__)
             return False
+
+    async def _firmware_info(self, *, wake: bool) -> dict[str, Any]:
+        info = await self.get_device_info(wake=wake)
+        if (
+            not info or not self._mac_address
+            or normalize_bt_mac(info.get("bt_mac")) != self._mac_address
+            or info.get("screen_model") != "EL285TW2" or info.get("board_model") != "AB0128.5"
+        ):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_identity")
+        return info
+
+    async def _upload_firmware(self, filename: str, data: bytes) -> bool:
+        form = aiohttp.FormData()
+        form.add_field("update", data, filename=filename, content_type="application/octet-stream")
+        try:
+            async with self._session.post(
+                f"http://{self._host}/update", data=form, allow_redirects=False, auto_decompress=False,
+                headers={"Connection": "close", "Accept-Encoding": "identity"},
+                timeout=aiohttp.ClientTimeout(total=300),
+            ) as response:
+                if response.status != 200:
+                    return False
+                result = json.loads(await read_bounded(response, 16384))
+        except (aiohttp.ClientError, TimeoutError, ValueError, RecursionError) as err:
+            _LOGGER.warning("Firmware upload response unavailable: %s", type(err).__name__)
+            return False
+        return (
+            isinstance(result, dict) and result.get("status") == "ok"
+            and all(result.get(part) == "updated" for part in ("c5", "p4", "n32"))
+        )
+
+    async def _restore_firmware_idle(self, idle: int, extended: bool) -> dict[str, Any]:
+        # Allow Wi-Fi to reconnect before trying a Bluetooth wake.
+        for _ in range(3):
+            if await self.async_is_reachable():
+                break
+            await asyncio.sleep(3)
+        try:
+            info = await self._firmware_info(wake=True)
+            if extended and info.get("max_idle") == 600:
+                await self.update_settings({"max_idle": idle})
+                info = await self._firmware_info(wake=False)
+        except HomeAssistantError as err:
+            if extended:
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_restore") from err
+            raise
+        if extended and info.get("max_idle") != idle:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_restore")
+        return info
+
+    async def async_install_firmware(
+        self, filename: str, data: bytes, target: str, publish: Callable[[dict[str, Any]], None],
+    ) -> None:
+        info = await self._firmware_info(wake=True)
+        publish(info)
+        if not (0, 3, 1) <= firmware_version(info.get("version")) < firmware_version(target):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_unavailable")
+        battery = info.get("battery")
+        if type(battery) is not int or not 30 < battery <= 100:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_battery")
+        idle = info.get("max_idle")
+        if type(idle) is not int or idle < -1:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_idle")
+        extend = 0 < idle < 600
+        try:
+            if extend:
+                if not await self.update_settings({"max_idle": 600}):
+                    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_idle")
+                info = await self._firmware_info(wake=False)
+                if info.get("max_idle") != 600:
+                    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_idle")
+            if not await self.whistle():
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_idle")
+            try:
+                confirmed = await self._upload_firmware(filename, data)
+            finally:
+                # The C5 restarts even if the client misses the HTTP reply. Never resend the TAR.
+                await asyncio.sleep(20)
+        finally:
+            info = await self._restore_firmware_idle(idle, extend)
+            publish(info)
+        if not confirmed or info.get("version") != target:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="firmware_unconfirmed")
 
     async def _read_ripples(self) -> dict[str, Any]:
         async with self._session.get(

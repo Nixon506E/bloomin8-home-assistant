@@ -39,6 +39,7 @@ from .const import (
     RIPPLE_NAME,
     FILL_MODE_COVER,
     is_path_segment,
+    supports_playlist_fixes,
 )
 from .library import PREVIEW_MEDIA_TYPE, FrameLibrary
 
@@ -191,6 +192,7 @@ def _ws_frames(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
                     "sensor", DOMAIN, f"eink_display_{runtime.frame_id}_battery"
                 ),
                 "battery": (runtime.coordinator.data or {}).get("battery"),
+                "playlist_name_spaces": supports_playlist_fixes(runtime.coordinator.data),
                 "library_synced": _library(runtime).synced and runtime.coordinator.playlists_cached,
                 "screen": {
                     "width": width,

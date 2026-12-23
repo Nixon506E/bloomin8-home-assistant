@@ -196,6 +196,27 @@
         "ripples_unsupported": {
             "message": "This frame firmware does not support ripple effects."
         },
+        "firmware_unavailable": {
+            "message": "No supported firmware upgrade is available for this frame. Refresh the frame information and check for updates."
+        },
+        "firmware_download": {
+            "message": "Home Assistant could not download or verify the BLOOMIN8 firmware package."
+        },
+        "firmware_identity": {
+            "message": "Home Assistant could not verify the frame identity. Check the connection and refresh the frame information."
+        },
+        "firmware_battery": {
+            "message": "Charge the frame above 30% before updating the firmware."
+        },
+        "firmware_idle": {
+            "message": "Home Assistant could not keep the frame awake for the update."
+        },
+        "firmware_restore": {
+            "message": "Home Assistant could not confirm the original idle time. Refresh the frame information and check Max idle time and the firmware version."
+        },
+        "firmware_unconfirmed": {
+            "message": "The frame did not confirm the new version and all three firmware components. Check the firmware version and frame logs before trying again."
+        },
         "ripple_request": {
             "message": "Could not read ripple effects from the frame. Reopen the dialog to check its current settings."
         },
