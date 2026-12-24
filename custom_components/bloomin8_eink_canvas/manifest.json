@@ -18,6 +18,6 @@
     "integration_type": "device",
     "iot_class": "local_polling",
     "issue_tracker": "https://github.com/balloob/bloomin8-home-assistant/issues",
-    "requirements": ["pillow-jxl-plugin"],
+    "requirements": ["pillow-jxl-plugin>=1.3.8"],
     "version": "1.7.0"
 }
