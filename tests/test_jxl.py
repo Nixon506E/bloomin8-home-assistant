@@ -9,7 +9,7 @@ from unittest.mock import patch
 from PIL import Image
 import pytest
 
-from custom_components.bloomin8_eink_canvas import jxl
+from custom_components.bloomin8_eink_canvas import jxl, media_input
 
 
 def _append_bits_lsb(bits: list[int], value: int, count: int) -> None:
@@ -71,16 +71,16 @@ def test_oversized_jxl_rejected_before_pillow_open(container_mode: str) -> None:
         payload = wrap_in_isobmff(payload, split_jxlp=True)
 
     with patch("PIL.Image.open") as mock_open:
-        with pytest.raises(ValueError, match="exceed"):
-            jxl.open_image_safely(payload)
+        with pytest.raises(ValueError, match="Image too large"):
+            media_input.open_image(payload)
         mock_open.assert_not_called()
 
 
 def test_ordinary_upload_with_plugin_installed() -> None:
     """Ordinary PNG uploads work normally when pillow-jxl-plugin is present."""
     png_data = make_png_bytes(24, 12)
-    with patch.object(jxl, "pillow_jxl", object()):
-        with jxl.open_image_safely(png_data) as img:
+    with patch.object(media_input, "pillow_jxl", object()):
+        with media_input.open_image(png_data) as img:
             assert img.size == (24, 12)
 
 
@@ -89,13 +89,13 @@ def test_ordinary_and_jxl_upload_without_plugin() -> None:
     png_data = make_png_bytes(24, 12)
     small_jxl = make_jxl_codestream(1200, 1600)
 
-    with patch.object(jxl, "pillow_jxl", None):
-        with jxl.open_image_safely(png_data) as img:
+    with patch.object(media_input, "pillow_jxl", None):
+        with media_input.open_image(png_data) as img:
             assert img.size == (24, 12)
 
         with patch("PIL.Image.open") as mock_open:
             with pytest.raises(ValueError, match="pillow-jxl-plugin"):
-                jxl.open_image_safely(small_jxl)
+                media_input.open_image(small_jxl)
             mock_open.assert_not_called()
 
 
@@ -105,6 +105,6 @@ def test_real_jxl_roundtrip_when_plugin_installed() -> None:
     buf = BytesIO()
     Image.new("RGB", (32, 24), color=(10, 20, 30)).save(buf, format="JXL")
 
-    with patch.object(jxl, "pillow_jxl", plugin):
-        with jxl.open_image_safely(buf.getvalue()) as img:
+    with patch.object(media_input, "pillow_jxl", plugin):
+        with media_input.open_image(buf.getvalue()) as img:
             assert img.size == (32, 24)
