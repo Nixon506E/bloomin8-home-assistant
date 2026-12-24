@@ -13,9 +13,9 @@ from PIL import Image, ImageCms
 from yarl import URL
 
 from .const import SUPPORTED_FORMATS
+from .jxl import MAX_IMAGE_PIXELS, get_jxl_dimensions, is_jxl, pillow_jxl
 
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
-MAX_IMAGE_PIXELS = 50_000_000
 MAX_FRAME_PIXELS = 16_000_000
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
@@ -33,8 +33,15 @@ async def read_bounded(response: aiohttp.ClientResponse, limit: int = MAX_RESPON
 def open_image(data: bytes) -> Image.Image:
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("Image too large")
+    stream = BytesIO(data)
+    if is_jxl(data):
+        width, height = get_jxl_dimensions(stream)
+        if width * height > MAX_IMAGE_PIXELS:
+            raise ValueError("Image too large")
+        if pillow_jxl is None:
+            raise ValueError("JPEG XL support requires pillow-jxl-plugin")
     try:
-        image = Image.open(BytesIO(data), formats=SUPPORTED_FORMATS)
+        image = Image.open(stream, formats=SUPPORTED_FORMATS)
     except Image.DecompressionBombError as err:
         raise ValueError("Image too large") from err
     if image.width * image.height > MAX_IMAGE_PIXELS:
